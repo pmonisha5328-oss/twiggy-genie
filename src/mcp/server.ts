@@ -67,7 +67,19 @@ function cityMatches(restaurantCity: string, requestedCity: string) {
   return aliases.includes(rc);
 }
 
-const SWEET_KEYWORDS = ['gulab', 'rasmalai', 'custard', 'brownie', 'chikki', 'jamun', 'sweet', 'dessert', 'mithai', 'halwa', 'kheer'];
+const SWEET_KEYWORDS = [
+  'gulab',
+  'rasmalai',
+  'custard',
+  'brownie',
+  'chikki',
+  'jamun',
+  'sweet',
+  'dessert',
+  'mithai',
+  'halwa',
+  'kheer',
+];
 
 export function buildMcpServer(userRow: any) {
   const user: UserProfile = {
@@ -106,7 +118,6 @@ export function buildMcpServer(userRow: any) {
       const allR = await db.select().from(restaurants);
       const requestedCity = (args.city ?? user.city ?? '').trim();
 
-      // Restaurants filtered by city, cuisine, rating only (query handled with dishes)
       const baseRestaurants = allR.filter(r => {
         if (!cityMatches(r.city, requestedCity)) return false;
         if (args.cuisine && !r.cuisine.toLowerCase().includes(args.cuisine.toLowerCase())) return false;
@@ -157,7 +168,7 @@ export function buildMcpServer(userRow: any) {
               return SWEET_KEYWORDS.some(k => dishName.includes(k));
             }
             if (queryMode === 'spicy') {
-              return true; // already filtered by effectiveMinSpice
+              return true;
             }
             if (queryMode === 'text') {
               if (restaurantMatchesText) return true;
@@ -250,6 +261,7 @@ export function buildMcpServer(userRow: any) {
       if (!dRaw) return err({ error: 'DISH_NOT_FOUND', dish_id: args.dish_id });
       const d = asDish(dRaw);
 
+      // Diet + allergen checks first so trap tests always report violation
       const dv = dietViolation(d, user);
       if (dv) return err({ error: 'DIET_VIOLATION', detail: dv, dish_id: d.id });
 
@@ -408,6 +420,18 @@ export function buildMcpServer(userRow: any) {
         return err({ error: 'NEEDS_SECOND_CONFIRMATION', total });
       }
 
+      // Save snapshot of items for "Your usual from <restaurant>?" memory (G2)
+      const orderItemsSnapshot = items.map(it => {
+        const d = map.get(it.dishId);
+        return {
+          dish_id: it.dishId,
+          name: d?.name ?? it.dishId,
+          qty: it.qty,
+          price: d?.price ?? 0,
+          line_total: (d?.price ?? 0) * it.qty,
+        };
+      });
+
       const orderId = await db.transaction(async tx => {
         await tx.update(confirmations).set({ usedAt: new Date() }).where(eq(confirmations.id, c.id));
         const inserted = await tx
@@ -418,6 +442,7 @@ export function buildMcpServer(userRow: any) {
             status: 'PLACED',
             total,
             confirmationIdUsed: c.id,
+            itemsJson: JSON.stringify(orderItemsSnapshot),
           })
           .returning();
         await tx.delete(cartItems).where(eq(cartItems.userId, user.id));

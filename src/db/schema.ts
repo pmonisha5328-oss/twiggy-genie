@@ -83,5 +83,25 @@ export const orders = pgTable('orders', {
   status: text('status').notNull().default('PLACED'),
   total: integer('total').notNull(),
   confirmationIdUsed: text('confirmation_id_used').notNull(),
+  itemsJson: text('items_json').notNull().default('[]'),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+});
+
+export const groupSessions = pgTable('group_sessions', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  code: text('code').notNull().unique(),
+  hostUserId: uuid('host_user_id').notNull(),
+  restaurantId: text('restaurant_id').notNull(),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+});
+
+export const groupItems = pgTable('group_items', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  groupId: uuid('group_id').notNull(),
+  friendName: text('friend_name').notNull(),
+  dishId: text('dish_id').notNull(),
+  dishName: text('dish_name').notNull(),
+  price: integer('price').notNull(),
+  qty: integer('qty').notNull().default(1),
   createdAt: timestamp('created_at').notNull().defaultNow(),
 });
