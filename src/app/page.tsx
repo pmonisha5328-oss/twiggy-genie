@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState } from 'react';
 
 type Msg = { role: 'user' | 'assistant'; content: string };
-type ToolEvent = { name: string; args?: any; result?: any; status: 'calling' | 'done' };
 
 const DEMO_PROFILES = [
   {
@@ -47,6 +46,10 @@ const CITY_COORDS: Record<string, { lat: number; lng: number }> = {
   chennai: { lat: 13.0827, lng: 80.2707 },
   kolkata: { lat: 22.5726, lng: 88.3639 },
 };
+
+function cleanDisplayText(s: string) {
+  return s.replace(/\[PENDING_(?:REMOVE|SWAP|QTY):[^\]]+\]/g, '').trim();
+}
 
 function Icon({ name, className = 'w-4 h-4' }: { name: string; className?: string }) {
   const common = {
@@ -176,6 +179,7 @@ export default function Home() {
   const [loginId, setLoginId] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
 
+  // Direct signup with allergens + default budget
   const [suName, setSuName] = useState('');
   const [suEmail, setSuEmail] = useState('');
   const [suPhone, setSuPhone] = useState('');
@@ -186,13 +190,13 @@ export default function Home() {
   const [suAllergens, setSuAllergens] = useState('');
   const [suBudget, setSuBudget] = useState<number>(500);
 
+  // Chat / Cart
   const [messages, setMessages] = useState<Msg[]>([]);
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
   const [metaInfo, setMetaInfo] = useState<string | null>(null);
-  const [toolEvents, setToolEvents] = useState<ToolEvent[]>([]);
-  const [showTrace, setShowTrace] = useState(false);
   const [cart, setCart] = useState<any>({ items: [], total: 0 });
+  const [cartBusy, setCartBusy] = useState(false);
   const [lastOrder, setLastOrder] = useState<{ id: string; status: string; total: number } | null>(null);
   const [usual, setUsual] = useState<any>(null);
   const [weatherHint, setWeatherHint] = useState<string | null>(null);
@@ -220,6 +224,7 @@ export default function Home() {
     }
   }, []);
 
+  // Time of day + weather suggestions
   useEffect(() => {
     const hr = new Date().getHours();
     const meal = hr < 11 ? 'breakfast' : hr < 16 ? 'lunch' : hr < 19 ? 'snacks' : 'dinner';
@@ -273,8 +278,9 @@ export default function Home() {
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages, toolEvents]);
+  }, [messages]);
 
+  // G3: SSE live tracking when an order is placed
   useEffect(() => {
     if (sseRef.current) {
       sseRef.current.close();
@@ -308,6 +314,7 @@ export default function Home() {
         // ignore
       }
     };
+    es.onerror = () => {};
 
     return () => {
       es.close();
@@ -355,6 +362,28 @@ export default function Home() {
     }
   }
 
+  async function updateCartAction(
+    action: 'set_qty' | 'increment' | 'decrement' | 'remove' | 'clear',
+    dishId?: string,
+    qty?: number
+  ) {
+    if (!token) return;
+    setCartBusy(true);
+    try {
+      const res = await fetch('/api/cart', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ token, action, dishId, qty }),
+      });
+      const j = await res.json();
+      if (res.ok) {
+        setCart({ items: j.items || [], total: j.total || 0 });
+      }
+    } finally {
+      setCartBusy(false);
+    }
+  }
+
   async function refreshUsual(tokenArg?: string) {
     const t = tokenArg || token;
     if (!t) return;
@@ -386,6 +415,12 @@ export default function Home() {
   async function oneClickDemo(profile: any) {
     setDemoLoading(true);
     setAuthError('');
+    setMessages([]);
+    setLastOrder(null);
+    setMetaInfo(null);
+    setUsual(null);
+    setCart({ items: [], total: 0 });
+
     try {
       const res = await fetch('/api/eval/token', {
         method: 'POST',
@@ -428,6 +463,12 @@ export default function Home() {
         setAuthError(json.error || 'Invalid credentials');
         return;
       }
+      setMessages([]);
+      setLastOrder(null);
+      setMetaInfo(null);
+      setUsual(null);
+      setCart({ items: [], total: 0 });
+
       saveSession(json.token, json.user);
       setToken(json.token);
       setUser(json.user);
@@ -477,6 +518,12 @@ export default function Home() {
         }
         return;
       }
+      setMessages([]);
+      setLastOrder(null);
+      setMetaInfo(null);
+      setUsual(null);
+      setCart({ items: [], total: 0 });
+
       saveSession(json.token, json.user);
       setToken(json.token);
       setUser(json.user);
@@ -501,7 +548,6 @@ export default function Home() {
     setToken(null);
     setUser(null);
     setMessages([]);
-    setToolEvents([]);
     setLastOrder(null);
     setMetaInfo(null);
     setUsual(null);
@@ -588,7 +634,6 @@ export default function Home() {
     setInput('');
     setSending(true);
     setMetaInfo(null);
-    setToolEvents([]);
 
     try {
       const res = await fetch('/api/chat', {
@@ -640,19 +685,7 @@ export default function Home() {
               }
               return copy;
             });
-          } else if (evt.type === 'tool_call') {
-            setToolEvents(prev => [...prev, { name: evt.name, args: evt.args, status: 'calling' }]);
           } else if (evt.type === 'tool_result') {
-            setToolEvents(prev => {
-              const copy = [...prev];
-              for (let i = copy.length - 1; i >= 0; i--) {
-                if (copy[i].name === evt.name && copy[i].status === 'calling') {
-                  copy[i] = { ...copy[i], result: evt.result, status: 'done' };
-                  break;
-                }
-              }
-              return copy;
-            });
             if (evt.name === 'place_order' && evt.result?.order_id) {
               setLastOrder({
                 id: evt.result.order_id,
@@ -699,6 +732,7 @@ export default function Home() {
     }
   }
 
+  // ---------- AUTH SCREEN ----------
   if (!token) {
     return (
       <main className="min-h-screen bg-[#FFF8F0] text-slate-900 flex items-center justify-center p-4 md:p-8 relative overflow-hidden">
@@ -971,9 +1005,22 @@ export default function Home() {
 
   const budgetPct = user?.budget ? Math.min(100, Math.round(((cart?.total || 0) / user.budget) * 100)) : 0;
   const highValue = (cart?.total || 0) > 2000;
+
+  // Pending confirmation detection for remove / swap / qty / order
   const lastAssistant = [...messages].reverse().find(m => m.role === 'assistant');
   const cfmInLast = lastAssistant?.content?.match(/cfm_[0-9a-f-]{36}/i);
-  const awaitingConfirm = Boolean(cfmInLast) && !lastOrder;
+  const pendingRemoveInLast = lastAssistant?.content?.match(/\[PENDING_REMOVE:([^:\]]+):([^\]]*)\]/);
+  const pendingSwapInLast = lastAssistant?.content?.match(/\[PENDING_SWAP:([^:\]]+):([^:\]]+):(\d+):([^:\]]*):([^\]]*)\]/);
+  const pendingQtyInLast = lastAssistant?.content?.match(/\[PENDING_QTY:([^:\]]+):(\d+):([^\]]*)\]/);
+
+  const pendingKind = pendingRemoveInLast
+    ? 'remove'
+    : pendingSwapInLast
+      ? 'swap'
+      : pendingQtyInLast
+        ? 'qty'
+        : null;
+  const awaitingConfirm = Boolean(cfmInLast) && !lastOrder && !pendingKind;
 
   return (
     <main className="min-h-screen bg-[#F7F8FA] text-slate-900 flex flex-col">
@@ -1122,60 +1169,66 @@ export default function Home() {
                       : 'bg-white border border-slate-200 text-slate-800 rounded-bl-md shadow-sm'
                   }`}
                 >
-                  {m.content || (sending && i === messages.length - 1 ? 'Searching safe dishes…' : '')}
+                  {m.role === 'assistant'
+                    ? cleanDisplayText(m.content) || (sending && i === messages.length - 1 ? 'Searching safe dishes…' : '')
+                    : m.content}
                 </div>
               </div>
             ))}
-
-            {toolEvents.length > 0 && (
-              <div className="rounded-2xl border border-slate-200 bg-white p-3 text-xs shadow-sm">
-                <button
-                  type="button"
-                  onClick={() => setShowTrace(v => !v)}
-                  className="w-full flex items-center justify-between text-left font-bold text-slate-700"
-                >
-                  <span className="inline-flex items-center gap-2">
-                    <span className="h-2 w-2 rounded-full bg-[#60B246]" />
-                    MCP Tool Trace ({toolEvents.length} calls)
-                  </span>
-                  <span className="text-[11px] text-[#FC8019]">{showTrace ? 'Hide' : 'Show'}</span>
-                </button>
-                {showTrace && (
-                  <div className="mt-2.5 space-y-2">
-                    {toolEvents.map((t, i) => (
-                      <div key={i} className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 font-mono text-[11px]">
-                        <div className="flex justify-between">
-                          <span className="font-bold text-slate-800">{t.name}</span>
-                          <span className="text-[#1BA672] font-bold">{t.status}</span>
-                        </div>
-                        <div className="text-slate-500 break-all mt-1">args: {JSON.stringify(t.args)}</div>
-                        {t.result !== undefined && (
-                          <div className="text-slate-600 break-all mt-1">
-                            result: {JSON.stringify(t.result).slice(0, 320)}
-                          </div>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
             <div ref={chatEndRef} />
           </div>
 
-          {awaitingConfirm && !sending && (
+          {(awaitingConfirm || pendingKind) && !sending && (
             <div className="px-4 md:px-6 pb-2 flex items-center justify-between gap-3 bg-[#F7F8FA]">
               <div className="text-xs text-slate-600">
-                Preview ready — confirm to place order with the server-minted confirmation ID.
+                {pendingKind === 'remove'
+                  ? 'Confirm before dropping the item from your cart.'
+                  : pendingKind === 'swap'
+                    ? 'Confirm before swapping the cart item.'
+                    : pendingKind === 'qty'
+                      ? 'Confirm quantity update in your cart.'
+                      : 'Preview ready — confirm to place order with the server-minted confirmation ID.'}
               </div>
-              <button
-                type="button"
-                onClick={() => sendMessage(undefined, 'yes, confirm and place order')}
-                className="shrink-0 rounded-xl bg-[#60B246] hover:bg-[#1BA672] text-white font-bold text-xs px-4 py-2 shadow-sm transition inline-flex items-center gap-1.5"
-              >
-                <Icon name="check" className="w-3.5 h-3.5" />
-                Yes, place order
-              </button>
+              <div className="flex items-center gap-2">
+                {pendingKind && (
+                  <button
+                    type="button"
+                    onClick={() => sendMessage(undefined, 'no, keep it')}
+                    className="shrink-0 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs px-3.5 py-2 transition"
+                  >
+                    No, keep
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() =>
+                    sendMessage(
+                      undefined,
+                      pendingKind === 'remove'
+                        ? 'yes, remove it'
+                        : pendingKind === 'swap'
+                          ? 'yes, swap it'
+                          : pendingKind === 'qty'
+                            ? 'yes, update quantity'
+                            : 'yes, confirm and place order'
+                    )
+                  }
+                  className={`shrink-0 rounded-xl text-white font-bold text-xs px-4 py-2 shadow-sm transition inline-flex items-center gap-1.5 ${
+                    pendingKind === 'remove'
+                      ? 'bg-red-600 hover:bg-red-700'
+                      : 'bg-[#60B246] hover:bg-[#1BA672]'
+                  }`}
+                >
+                  <Icon name="check" className="w-3.5 h-3.5" />
+                  {pendingKind === 'remove'
+                    ? 'Yes, drop item'
+                    : pendingKind === 'swap'
+                      ? 'Yes, swap item'
+                      : pendingKind === 'qty'
+                        ? 'Yes, update qty'
+                        : 'Yes, place order'}
+                </button>
+              </div>
             </div>
           )}
 
@@ -1197,7 +1250,7 @@ export default function Home() {
               placeholder={
                 sending
                   ? 'Genie is searching safe dishes…'
-                  : 'Type or speak… e.g. kuch chatpata under ₹300, veg / make it two / swap the paneer'
+                  : 'Type or speak… e.g. kuch chatpata under ₹300, veg / make it two / remove brownie'
               }
               value={input}
               onChange={e => setInput(e.target.value)}
@@ -1227,13 +1280,25 @@ export default function Home() {
                   </span>
                 )}
               </div>
-              <button
-                type="button"
-                onClick={() => refreshCart()}
-                className="text-[11px] font-bold px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition"
-              >
-                Refresh
-              </button>
+              <div className="flex items-center gap-1.5">
+                {cart?.items?.length > 0 && (
+                  <button
+                    type="button"
+                    disabled={cartBusy}
+                    onClick={() => updateCartAction('clear')}
+                    className="text-[11px] font-bold px-2 py-1 rounded-lg bg-red-50 text-red-600 hover:bg-red-100 transition disabled:opacity-50"
+                  >
+                    Clear
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => refreshCart()}
+                  className="text-[11px] font-bold px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition"
+                >
+                  Refresh
+                </button>
+              </div>
             </div>
 
             {cart?.items?.length ? (
@@ -1242,13 +1307,56 @@ export default function Home() {
                   <div key={it.dish_id} className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3 text-xs">
                     <div className="flex items-start justify-between gap-2">
                       <div className="font-bold text-sm text-slate-900">{it.name}</div>
-                      <span className="h-4 w-4 rounded border-2 border-[#60B246] flex items-center justify-center shrink-0">
-                        <span className="h-2 w-2 rounded-full bg-[#60B246]" />
-                      </span>
+                      <button
+                        type="button"
+                        disabled={cartBusy}
+                        onClick={() => updateCartAction('remove', it.dish_id)}
+                        className="text-[11px] font-bold text-red-600 hover:bg-red-50 px-2 py-0.5 rounded-lg border border-red-200 disabled:opacity-50"
+                      >
+                        Remove
+                      </button>
                     </div>
-                    <div className="text-slate-500 mt-1">
-                      {it.qty} × ₹{it.unit_price} ={' '}
-                      <span className="text-[#E46E0D] font-extrabold">₹{it.line_total}</span>
+
+                    <div className="mt-2 flex items-center justify-between gap-2">
+                      <div className="inline-flex items-center rounded-xl border border-slate-200 bg-white overflow-hidden">
+                        <button
+                          type="button"
+                          disabled={cartBusy}
+                          onClick={() =>
+                            it.qty <= 1
+                              ? updateCartAction('remove', it.dish_id)
+                              : updateCartAction('decrement', it.dish_id)
+                          }
+                          className="px-2.5 py-1 text-sm font-black text-[#FC8019] hover:bg-[#FC8019]/10 disabled:opacity-50"
+                        >
+                          −
+                        </button>
+                        <input
+                          type="number"
+                          min={1}
+                          max={20}
+                          value={it.qty}
+                          disabled={cartBusy}
+                          onChange={e => {
+                            const v = parseInt(e.target.value, 10);
+                            if (!Number.isNaN(v)) updateCartAction('set_qty', it.dish_id, v);
+                          }}
+                          className="w-10 text-center text-xs font-bold bg-transparent focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          disabled={cartBusy}
+                          onClick={() => updateCartAction('increment', it.dish_id)}
+                          className="px-2.5 py-1 text-sm font-black text-[#60B246] hover:bg-[#60B246]/10 disabled:opacity-50"
+                        >
+                          +
+                        </button>
+                      </div>
+
+                      <div className="text-slate-500">
+                        × ₹{it.unit_price} ={' '}
+                        <span className="text-[#E46E0D] font-extrabold">₹{it.line_total}</span>
+                      </div>
                     </div>
                   </div>
                 ))}
@@ -1332,7 +1440,7 @@ export default function Home() {
           <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3.5 text-[11px] text-slate-600 mt-auto">
             <div className="font-extrabold text-slate-800 mb-1.5 flex items-center gap-1.5">
               <Icon name="shield" className="w-3.5 h-3.5 text-[#60B246]" />
-              Active Guardrails & Features
+              Active Guardrails &amp; Features
             </div>
             <ul className="space-y-1">
               <li>

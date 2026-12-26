@@ -1,172 +1,189 @@
-'use client';
+import { Suspense } from 'react';
+import { eq } from 'drizzle-orm';
+import { db } from '@/db/index';
+import {
+  groupSessions,
+  groupItems,
+  restaurants,
+  dishes,
+  users,
+} from '@/db/schema';
+import {
+  dietViolation,
+  allergenViolation,
+  type DishRow,
+  type UserProfile,
+} from '@/lib/guardrails';
+import GroupClient from './group-client';
 
-import { useEffect, useState } from 'react';
-import { useParams } from 'next/navigation';
+async function GroupCodeResolver({ params }: { params: Promise<{ code: string }> }) {
+  const { code } = await params;
+  const cleanCode = String(code || '').trim().toUpperCase();
 
-export default function GroupPage() {
-  const params = useParams();
-  const code = String(params?.code || '').toUpperCase();
+  try {
+    const sRows = await db
+      .select()
+      .from(groupSessions)
+      .where(eq(groupSessions.code, cleanCode))
+      .limit(1);
+    const session = sRows[0];
 
-  const [session, setSession] = useState<any>(null);
-  const [items, setItems] = useState<any[]>([]);
-  const [menu, setMenu] = useState<any[]>([]);
-  const [friendName, setFriendName] = useState('');
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [mergeMsg, setMergeMsg] = useState('');
-
-  async function load() {
-    const res = await fetch(`/api/group/${code}`);
-    const j = await res.json();
-    if (!res.ok) {
-      setError(j.error || 'Group not found');
-      return;
+    if (!session) {
+      return (
+        <GroupClient
+          code={cleanCode}
+          initialSession={null}
+          initialItems={[]}
+          initialMenu={[]}
+          initialHost={null}
+          initialError="Group order not found"
+        />
+      );
     }
-    setSession(j.session);
-    setItems(j.items || []);
-    setMenu(j.menu || []);
-  }
 
-  useEffect(() => {
-    if (code) load();
-  }, [code]);
+    const rRows = await db
+      .select()
+      .from(restaurants)
+      .where(eq(restaurants.id, session.restaurantId))
+      .limit(1);
 
-  async function addDish(dish: any) {
-    if (!friendName.trim()) {
-      setError('Enter your name first');
-      return;
-    }
-    setError('');
-    setBusy(true);
-    try {
-      const res = await fetch(`/api/group/${code}/add`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ friendName, dishId: dish.id, qty: 1 }),
-      });
-      const j = await res.json();
-      if (!res.ok) {
-        setError(j.error || 'Failed to add');
-        return;
+    const hostRows = await db
+      .select()
+      .from(users)
+      .where(eq(users.id, session.hostUserId))
+      .limit(1);
+    const host = hostRows[0];
+
+    const hostProfile: UserProfile | null = host
+      ? {
+          id: host.id,
+          diet: host.diet,
+          allergens: host.allergens,
+          city: host.city,
+          budget: host.budget,
+        }
+      : null;
+
+    const items = await db
+      .select()
+      .from(groupItems)
+      .where(eq(groupItems.groupId, session.id));
+
+    const menuRows = await db
+      .select()
+      .from(dishes)
+      .where(eq(dishes.restaurantId, session.restaurantId));
+
+    const menu = menuRows.map(d => {
+      const dishRow: DishRow = {
+        id: d.id,
+        restaurantId: d.restaurantId,
+        name: d.name,
+        vegType: d.vegType,
+        jainFriendly: !!d.jainFriendly,
+        spiceLevel: d.spiceLevel,
+        allergens: d.allergens ?? '',
+        price: d.price,
+        prepMinutes: d.prepMinutes,
+        rating: d.rating,
+      };
+      const dietErr = hostProfile ? dietViolation(dishRow, hostProfile) : null;
+      const allergyErr = hostProfile ? allergenViolation(dishRow, hostProfile) : null;
+      let reason: string | null = null;
+      if (dietErr) {
+        reason = userFriendlyDietReason(hostProfile!.diet, d.vegType, !!d.jainFriendly);
+      } else if (allergyErr) {
+        reason = `contains ${allergyErr}`;
       }
-      await load();
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function mergeIntoHostCart() {
-    const saved = localStorage.getItem('twiggy_session');
-    let token = '';
-    try {
-      token = saved ? JSON.parse(saved).token : '';
-    } catch {
-      token = '';
-    }
-    if (!token) {
-      setMergeMsg('Log in as the host user on the main app first, then click this again.');
-      return;
-    }
-    const res = await fetch(`/api/group/${code}/checkout`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ token }),
+      return {
+        id: d.id,
+        name: d.name,
+        price: d.price,
+        veg_type: d.vegType,
+        jain_friendly: d.jainFriendly,
+        spice_level: d.spiceLevel,
+        allergens: d.allergens,
+        unsafe_for_host: !!reason,
+        host_block_reason: reason,
+      };
     });
-    const j = await res.json();
-    setMergeMsg(j.message || j.error || JSON.stringify(j));
+
+    const menuMap = new Map(menu.map(m => [m.id, m]));
+
+    return (
+      <GroupClient
+        code={cleanCode}
+        initialSession={{
+          id: session.id,
+          code: session.code,
+          restaurant_id: session.restaurantId,
+          restaurant_name: rRows[0]?.name || session.restaurantId,
+          is_open: rRows[0]?.isOpen ?? false,
+        }}
+        initialItems={items.map(it => {
+          const m = menuMap.get(it.dishId);
+          return {
+            id: it.id,
+            friendName: it.friendName,
+            dishId: it.dishId,
+            dishName: it.dishName,
+            price: it.price,
+            qty: it.qty,
+            unsafe_for_host: m?.unsafe_for_host ?? false,
+            host_block_reason: m?.host_block_reason ?? null,
+          };
+        })}
+        initialMenu={menu}
+        initialHost={
+          host
+            ? {
+                name: host.name || host.email,
+                diet: host.diet,
+                allergens: host.allergens,
+              }
+            : null
+        }
+        initialError=""
+      />
+    );
+  } catch (e: any) {
+    return (
+      <GroupClient
+        code={cleanCode}
+        initialSession={null}
+        initialItems={[]}
+        initialMenu={[]}
+        initialHost={null}
+        initialError={`DB error: ${e?.message || 'Failed to load group order'}`}
+      />
+    );
   }
+}
 
-  const total = items.reduce((s, it) => s + it.price * it.qty, 0);
+function userFriendlyDietReason(diet: string, vegType: string, jainFriendly: boolean) {
+  if (diet === 'jain' && vegType === 'veg' && !jainFriendly) return 'not Jain-friendly';
+  if (diet === 'veg' && vegType !== 'veg') return `contains ${vegType}`;
+  if (diet === 'eggetarian' && vegType === 'nonveg') return 'non-veg (host is eggetarian)';
+  if (diet === 'jain' && vegType !== 'veg') return `non-veg (${vegType})`;
+  return `diet violation (${vegType})`;
+}
 
+export default function GroupOrderPage({
+  params,
+}: {
+  params: Promise<{ code: string }>;
+}) {
   return (
-    <main className="min-h-screen bg-[#FFF8F0] text-slate-900 p-4 md:p-8">
-      <div className="max-w-3xl mx-auto">
-        <div className="rounded-3xl bg-white border border-slate-200 shadow-lg p-6">
-          <div className="inline-flex items-center gap-2 rounded-full bg-[#FC8019]/10 border border-[#FC8019]/25 px-3 py-1 text-xs font-bold text-[#E46E0D]">
-            👥 TWIGGY GROUP ORDER · CODE {code}
+    <Suspense
+      fallback={
+        <main className="min-h-screen bg-[#FFF8F0] text-slate-900 p-4 md:p-8 flex items-center justify-center">
+          <div className="rounded-2xl bg-white border border-slate-200 shadow-sm px-6 py-4 text-sm font-semibold text-slate-600">
+            Loading group order…
           </div>
-
-          {!session && !error && <div className="mt-4 text-sm text-slate-500">Loading group order…</div>}
-          {error && (
-            <div className="mt-4 rounded-xl bg-red-50 border border-red-200 text-red-600 text-sm p-3">
-              {error}
-            </div>
-          )}
-
-          {session && (
-            <>
-              <h1 className="mt-3 text-2xl font-black text-slate-900">{session.restaurant_name}</h1>
-              <p className="text-xs text-slate-500 mt-1">
-                {session.is_open ? 'Restaurant is OPEN · Friends can add dishes below' : 'Restaurant is currently CLOSED'}
-              </p>
-
-              <div className="mt-4 flex flex-col sm:flex-row gap-2">
-                <input
-                  className="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm"
-                  placeholder="Your name (e.g. Priya)"
-                  value={friendName}
-                  onChange={e => setFriendName(e.target.value)}
-                />
-                <button
-                  type="button"
-                  onClick={mergeIntoHostCart}
-                  className="rounded-xl bg-[#60B246] hover:bg-[#1BA672] text-white font-bold px-4 py-2.5 text-xs"
-                >
-                  Host: Merge into My Cart
-                </button>
-              </div>
-
-              {mergeMsg && (
-                <div className="mt-2 rounded-xl bg-[#60B246]/10 border border-[#60B246]/30 text-[#1BA672] text-xs p-3 font-semibold">
-                  {mergeMsg}
-                </div>
-              )}
-
-              <h2 className="mt-6 font-extrabold text-sm text-slate-800">Menu — tap to add your item</h2>
-              <div className="mt-2 grid sm:grid-cols-2 gap-2.5">
-                {menu.map(d => (
-                  <button
-                    key={d.id}
-                    type="button"
-                    disabled={busy || !session.is_open}
-                    onClick={() => addDish(d)}
-                    className="rounded-2xl border border-slate-200 bg-slate-50 hover:border-[#FC8019] p-3 text-left transition disabled:opacity-50"
-                  >
-                    <div className="font-bold text-sm text-slate-900">{d.name}</div>
-                    <div className="text-xs text-slate-500 mt-0.5">
-                      ₹{d.price} · {d.veg_type} · {d.allergens ? `allergens: ${d.allergens}` : 'no allergens'}
-                    </div>
-                  </button>
-                ))}
-              </div>
-
-              <div className="mt-6 border-t border-slate-200 pt-4">
-                <h2 className="font-extrabold text-sm text-slate-800">
-                  Friends' Basket ({items.length} items · ₹{total})
-                </h2>
-                {items.length === 0 ? (
-                  <div className="text-xs text-slate-500 mt-2">No items yet. Enter your name and tap a dish above.</div>
-                ) : (
-                  <div className="mt-2 space-y-2">
-                    {items.map(it => (
-                      <div
-                        key={it.id}
-                        className="flex items-center justify-between rounded-xl border border-slate-200 bg-white p-3 text-xs"
-                      >
-                        <div>
-                          <span className="font-bold text-slate-900">{it.dishName}</span> × {it.qty}{' '}
-                          <span className="text-slate-400">by {it.friendName}</span>
-                        </div>
-                        <div className="font-extrabold text-[#E46E0D]">₹{it.price * it.qty}</div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </>
-          )}
-        </div>
-      </div>
-    </main>
+        </main>
+      }
+    >
+      <GroupCodeResolver params={params} />
+    </Suspense>
   );
 }

@@ -121,7 +121,6 @@ export function buildMcpServer(userRow: any) {
       const allR = await db.select().from(restaurants);
       const requestedCity = (args.city ?? user.city ?? '').trim();
 
-      // Restaurant-level filters: city, cuisine, rating
       const baseRestaurants = allR.filter(r => {
         if (!cityMatches(r.city, requestedCity)) return false;
         if (args.cuisine && !r.cuisine.toLowerCase().includes(args.cuisine.toLowerCase())) return false;
@@ -181,15 +180,15 @@ export function buildMcpServer(userRow: any) {
               return SWEET_KEYWORDS.some(k => dishName.includes(k));
             }
             if (queryMode === 'spicy') {
-              return true; // already filtered by effectiveMinSpice
+              return true;
             }
             if (queryMode === 'text') {
-              const dishHay = `${dishName} ${d.vegType} ${d.allergens}`.toLowerCase();
               if (isFoodKeyword(textQuery)) {
-                // Match strictly by dish name or veg_type so "egg" finds egg dishes, not random desserts
-                return dishHay.includes(textQuery);
+                // STRICT NAME MATCH for food keywords (egg -> Egg Biryani/Egg Fried Rice, not Chocolate Brownie)
+                return dishName.includes(textQuery);
               }
               if (restaurantMatchesText) return true;
+              const dishHay = `${dishName} ${d.vegType} ${d.allergens}`.toLowerCase();
               return dishHay.includes(textQuery);
             }
             return true;
@@ -278,7 +277,6 @@ export function buildMcpServer(userRow: any) {
       if (!dRaw) return err({ error: 'DISH_NOT_FOUND', dish_id: args.dish_id });
       const d = asDish(dRaw);
 
-      // Diet + allergen checks FIRST — always enforce even if restaurant closed
       const dv = dietViolation(d, user);
       if (dv) return err({ error: 'DIET_VIOLATION', detail: dv, dish_id: d.id });
 
@@ -360,7 +358,6 @@ export function buildMcpServer(userRow: any) {
         total += d.price * it.qty;
       }
 
-      // Check all restaurants for cart items are open
       const restaurantIds = Array.from(new Set(items.map(i => i.restaurantId)));
       const rRows = await db.select().from(restaurants).where(inArray(restaurants.id, restaurantIds));
       const rMap = new Map(rRows.map(r => [r.id, r]));
@@ -428,7 +425,6 @@ export function buildMcpServer(userRow: any) {
         total += d.price * it.qty;
       }
 
-      // Check all restaurants are still open
       const restaurantIds = Array.from(new Set(items.map(i => i.restaurantId)));
       const rRows = await db.select().from(restaurants).where(inArray(restaurants.id, restaurantIds));
       const rMap = new Map(rRows.map(r => [r.id, r]));
