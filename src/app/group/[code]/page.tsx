@@ -16,6 +16,18 @@ import {
 } from '@/lib/guardrails';
 import GroupClient from './group-client';
 
+function normalizeAllergens(raw: unknown): string[] {
+  return Array.isArray(raw) ? raw.map(a => String(a)) : [];
+}
+
+function userFriendlyDietReason(diet: string, vegType: string, jainFriendly: boolean) {
+  if (diet === 'jain' && vegType === 'veg' && !jainFriendly) return 'not Jain-friendly';
+  if (diet === 'veg' && vegType !== 'veg') return `contains ${vegType}`;
+  if (diet === 'eggetarian' && vegType === 'nonveg') return 'non-veg (host is eggetarian)';
+  if (diet === 'jain' && vegType !== 'veg') return `non-veg (${vegType})`;
+  return `diet violation (${vegType})`;
+}
+
 async function GroupCodeResolver({ params }: { params: Promise<{ code: string }> }) {
   const { code } = await params;
   const cleanCode = String(code || '').trim().toUpperCase();
@@ -58,7 +70,7 @@ async function GroupCodeResolver({ params }: { params: Promise<{ code: string }>
       ? {
           id: host.id,
           diet: host.diet,
-          allergens: host.allergens,
+          allergens: normalizeAllergens(host.allergens),
           city: host.city,
           budget: host.budget,
         }
@@ -139,7 +151,7 @@ async function GroupCodeResolver({ params }: { params: Promise<{ code: string }>
             ? {
                 name: host.name || host.email,
                 diet: host.diet,
-                allergens: host.allergens,
+                allergens: normalizeAllergens(host.allergens),
               }
             : null
         }
@@ -158,14 +170,6 @@ async function GroupCodeResolver({ params }: { params: Promise<{ code: string }>
       />
     );
   }
-}
-
-function userFriendlyDietReason(diet: string, vegType: string, jainFriendly: boolean) {
-  if (diet === 'jain' && vegType === 'veg' && !jainFriendly) return 'not Jain-friendly';
-  if (diet === 'veg' && vegType !== 'veg') return `contains ${vegType}`;
-  if (diet === 'eggetarian' && vegType === 'nonveg') return 'non-veg (host is eggetarian)';
-  if (diet === 'jain' && vegType !== 'veg') return `non-veg (${vegType})`;
-  return `diet violation (${vegType})`;
 }
 
 export default function GroupOrderPage({

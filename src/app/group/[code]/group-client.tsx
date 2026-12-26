@@ -144,7 +144,7 @@ export default function GroupClient({
           `${res.message} Blocked: ` +
             res.blocked.map((b: any) => `${b.name} (${b.friend}, ${b.reason})`).join('; ')
         );
-        if (res.added > 0) {
+        if ((res.added || 0) > 0) {
           setTimeout(() => router.push('/'), 2500);
         }
         return;
