@@ -185,7 +185,10 @@ export default function GroupClient({
                 <span className="text-[#1BA672] font-semibold">{initialHost.diet}</span>
                 {initialHost.allergens?.length ? (
                   <>
-                    {' '}· avoiding <span className="text-red-600 font-semibold">{initialHost.allergens.join(', ')}</span>
+                    {' '}· avoiding{' '}
+                    <span className="text-red-600 font-semibold">
+                      {initialHost.allergens.join(', ')}
+                    </span>
                   </>
                 ) : null}
               </div>
