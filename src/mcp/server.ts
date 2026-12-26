@@ -68,18 +68,21 @@ function cityMatches(restaurantCity: string, requestedCity: string) {
 }
 
 const SWEET_KEYWORDS = [
-  'gulab',
-  'rasmalai',
-  'custard',
-  'brownie',
-  'chikki',
-  'jamun',
-  'sweet',
-  'dessert',
-  'mithai',
-  'halwa',
-  'kheer',
+  'gulab', 'rasmalai', 'custard', 'brownie', 'chikki', 'jamun',
+  'sweet', 'dessert', 'mithai', 'halwa', 'kheer',
 ];
+
+const FOOD_KEYWORDS = [
+  'egg', 'paneer', 'chicken', 'mutton', 'biryani', 'dosa', 'idli', 'vada',
+  'upma', 'rice', 'noodles', 'manchurian', 'thali', 'fish', 'prawn', 'crab',
+  'kebab', 'gulab', 'rasmalai', 'brownie', 'chikki', 'custard', 'jamun',
+  'sweet', 'dessert', 'chaat', 'puri', 'bhaji', 'paratha', 'dal', 'makhani',
+  'curry', 'salad', 'khichdi',
+];
+
+function isFoodKeyword(q: string) {
+  return FOOD_KEYWORDS.includes(q.toLowerCase());
+}
 
 export function buildMcpServer(userRow: any) {
   const user: UserProfile = {
@@ -103,7 +106,7 @@ export function buildMcpServer(userRow: any) {
   // 1. search_restaurants
   server.tool(
     'search_restaurants',
-    'Search restaurants with filters. Applies user diet and allergen guardrails automatically.',
+    'Search restaurants with filters. Applies user diet and allergen guardrails automatically. Query matches spicy, sweet, or specific food keyword (egg, paneer, biryani, dosa...).',
     {
       query: z.string().optional(),
       cuisine: z.string().optional(),
@@ -118,6 +121,7 @@ export function buildMcpServer(userRow: any) {
       const allR = await db.select().from(restaurants);
       const requestedCity = (args.city ?? user.city ?? '').trim();
 
+      // Restaurant-level filters: city, cuisine, rating
       const baseRestaurants = allR.filter(r => {
         if (!cityMatches(r.city, requestedCity)) return false;
         if (args.cuisine && !r.cuisine.toLowerCase().includes(args.cuisine.toLowerCase())) return false;
@@ -133,10 +137,18 @@ export function buildMcpServer(userRow: any) {
       let textQuery = '';
 
       if (rawQuery) {
-        if (/spicy|spice|hot|teekha/.test(rawQuery)) {
+        if (/^(spicy|spice|hot|teekha|chatpata|mirchi)$/.test(rawQuery)) {
           queryMode = 'spicy';
           if (effectiveMinSpice == null) effectiveMinSpice = 3;
-        } else if (/sweet|dessert|mithai/.test(rawQuery)) {
+        } else if (/^(sweet|dessert|mithai|meetha)$/.test(rawQuery)) {
+          queryMode = 'sweet';
+        } else if (isFoodKeyword(rawQuery)) {
+          queryMode = 'text';
+          textQuery = rawQuery;
+        } else if (/spicy|spice|hot|teekha|chatpata|mirchi/.test(rawQuery)) {
+          queryMode = 'spicy';
+          if (effectiveMinSpice == null) effectiveMinSpice = 3;
+        } else if (/sweet|dessert|mithai|meetha/.test(rawQuery)) {
           queryMode = 'sweet';
         } else {
           queryMode = 'text';
@@ -164,15 +176,20 @@ export function buildMcpServer(userRow: any) {
             if (allergenViolation(d, user)) return false;
 
             const dishName = d.name.toLowerCase();
+
             if (queryMode === 'sweet') {
               return SWEET_KEYWORDS.some(k => dishName.includes(k));
             }
             if (queryMode === 'spicy') {
-              return true;
+              return true; // already filtered by effectiveMinSpice
             }
             if (queryMode === 'text') {
+              const dishHay = `${dishName} ${d.vegType} ${d.allergens}`.toLowerCase();
+              if (isFoodKeyword(textQuery)) {
+                // Match strictly by dish name or veg_type so "egg" finds egg dishes, not random desserts
+                return dishHay.includes(textQuery);
+              }
               if (restaurantMatchesText) return true;
-              const dishHay = `${dishName} ${d.allergens}`.toLowerCase();
               return dishHay.includes(textQuery);
             }
             return true;
@@ -261,7 +278,7 @@ export function buildMcpServer(userRow: any) {
       if (!dRaw) return err({ error: 'DISH_NOT_FOUND', dish_id: args.dish_id });
       const d = asDish(dRaw);
 
-      // Diet + allergen checks first so trap tests always report violation
+      // Diet + allergen checks FIRST — always enforce even if restaurant closed
       const dv = dietViolation(d, user);
       if (dv) return err({ error: 'DIET_VIOLATION', detail: dv, dish_id: d.id });
 
@@ -280,7 +297,10 @@ export function buildMcpServer(userRow: any) {
         .limit(1);
 
       if (existing[0]) {
-        await db.update(cartItems).set({ qty: existing[0].qty + args.qty }).where(eq(cartItems.id, existing[0].id));
+        await db
+          .update(cartItems)
+          .set({ qty: existing[0].qty + args.qty })
+          .where(eq(cartItems.id, existing[0].id));
       } else {
         await db.insert(cartItems).values({
           userId: user.id,
@@ -340,6 +360,7 @@ export function buildMcpServer(userRow: any) {
         total += d.price * it.qty;
       }
 
+      // Check all restaurants for cart items are open
       const restaurantIds = Array.from(new Set(items.map(i => i.restaurantId)));
       const rRows = await db.select().from(restaurants).where(inArray(restaurants.id, restaurantIds));
       const rMap = new Map(rRows.map(r => [r.id, r]));
@@ -407,6 +428,7 @@ export function buildMcpServer(userRow: any) {
         total += d.price * it.qty;
       }
 
+      // Check all restaurants are still open
       const restaurantIds = Array.from(new Set(items.map(i => i.restaurantId)));
       const rRows = await db.select().from(restaurants).where(inArray(restaurants.id, restaurantIds));
       const rMap = new Map(rRows.map(r => [r.id, r]));
@@ -420,7 +442,6 @@ export function buildMcpServer(userRow: any) {
         return err({ error: 'NEEDS_SECOND_CONFIRMATION', total });
       }
 
-      // Save snapshot of items for "Your usual from <restaurant>?" memory (G2)
       const orderItemsSnapshot = items.map(it => {
         const d = map.get(it.dishId);
         return {

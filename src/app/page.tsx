@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 
 type Msg = { role: 'user' | 'assistant'; content: string };
+type ToolEvent = { name: string; args?: any; result?: any; status: 'calling' | 'done' };
 
 const DEMO_PROFILES = [
   {
@@ -35,14 +36,17 @@ const DEMO_PROFILES = [
   },
 ];
 
-const SUGGESTIONS = [
-  { text: "order something spicy under ₹300, no peanuts, I'm vegetarian", icon: 'flame' },
-  { text: "order something sweet under ₹300, no peanuts, I'm vegetarian", icon: 'sparkles' },
-  { text: "order something spicy under ₹300, I'm vegetarian", icon: 'clock' },
-];
-
 const ALLERGEN_CHIPS = ['peanut', 'dairy', 'gluten', 'tree_nut', 'soy', 'egg', 'shellfish'];
 const ORDER_STEPS = ['PLACED', 'ACCEPTED', 'PREPARING', 'OUT_FOR_DELIVERY', 'DELIVERED'];
+
+const CITY_COORDS: Record<string, { lat: number; lng: number }> = {
+  bengaluru: { lat: 12.9716, lng: 77.5946 },
+  bangalore: { lat: 12.9716, lng: 77.5946 },
+  mumbai: { lat: 19.076, lng: 72.8777 },
+  delhi: { lat: 28.6139, lng: 77.209 },
+  chennai: { lat: 13.0827, lng: 80.2707 },
+  kolkata: { lat: 22.5726, lng: 88.3639 },
+};
 
 function Icon({ name, className = 'w-4 h-4' }: { name: string; className?: string }) {
   const common = {
@@ -128,6 +132,28 @@ function Icon({ name, className = 'w-4 h-4' }: { name: string; className?: strin
           <path d="M12 6v6l4 2" />
         </svg>
       );
+    case 'mic':
+      return (
+        <svg {...common}>
+          <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+          <path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3M8 22h8" />
+        </svg>
+      );
+    case 'speaker':
+      return (
+        <svg {...common}>
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+          <path d="M15.54 8.46a5 5 0 0 1 0 7.07M19.07 4.93a10 10 0 0 1 0 14.14" />
+        </svg>
+      );
+    case 'users':
+      return (
+        <svg {...common}>
+          <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+          <circle cx="9" cy="7" r="4" />
+          <path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" />
+        </svg>
+      );
     default:
       return (
         <svg {...common}>
@@ -150,7 +176,6 @@ export default function Home() {
   const [loginId, setLoginId] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
 
-  // Direct Signup with Allergens + Default Budget
   const [suName, setSuName] = useState('');
   const [suEmail, setSuEmail] = useState('');
   const [suPhone, setSuPhone] = useState('');
@@ -161,14 +186,22 @@ export default function Home() {
   const [suAllergens, setSuAllergens] = useState('');
   const [suBudget, setSuBudget] = useState<number>(500);
 
-  // Chat
   const [messages, setMessages] = useState<Msg[]>([]);
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
   const [metaInfo, setMetaInfo] = useState<string | null>(null);
+  const [toolEvents, setToolEvents] = useState<ToolEvent[]>([]);
+  const [showTrace, setShowTrace] = useState(false);
   const [cart, setCart] = useState<any>({ items: [], total: 0 });
   const [lastOrder, setLastOrder] = useState<{ id: string; status: string; total: number } | null>(null);
+  const [usual, setUsual] = useState<any>(null);
+  const [weatherHint, setWeatherHint] = useState<string | null>(null);
+  const [suggestions, setSuggestions] = useState<{ text: string; icon: string }[]>([]);
+  const [voiceOutput, setVoiceOutput] = useState(false);
+  const [listening, setListening] = useState(false);
+  const [groupModal, setGroupModal] = useState<{ code: string; url: string; restaurant: string } | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
+  const sseRef = useRef<EventSource | null>(null);
 
   useEffect(() => {
     try {
@@ -179,6 +212,7 @@ export default function Home() {
           setToken(parsed.token);
           setUser(parsed.user || null);
           refreshCart(parsed.token);
+          refreshUsual(parsed.token);
         }
       }
     } catch {
@@ -187,8 +221,104 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
+    const hr = new Date().getHours();
+    const meal = hr < 11 ? 'breakfast' : hr < 16 ? 'lunch' : hr < 19 ? 'snacks' : 'dinner';
+    const cityKey = (user?.city || 'Bengaluru').toLowerCase();
+    const coords = CITY_COORDS[cityKey] || CITY_COORDS.bengaluru;
+
+    const base =
+      meal === 'breakfast'
+        ? [
+            { text: "order something light breakfast under ₹300, I'm vegetarian", icon: 'sparkles' },
+            { text: "order something spicy under ₹300, no peanuts, I'm vegetarian", icon: 'flame' },
+            { text: 'mera usual order karo', icon: 'clock' },
+          ]
+        : meal === 'lunch'
+          ? [
+              { text: 'order a full veg meal under ₹400', icon: 'cart' },
+              { text: "order something spicy under ₹300, I'm vegetarian", icon: 'flame' },
+              { text: 'kuch chatpata under ₹300 veg', icon: 'flame' },
+            ]
+          : meal === 'snacks'
+            ? [
+                { text: "order something sweet under ₹200, I'm vegetarian", icon: 'sparkles' },
+                { text: "order something spicy under ₹300, no peanuts, I'm vegetarian", icon: 'flame' },
+                { text: 'mera usual order karo', icon: 'clock' },
+              ]
+            : [
+                { text: "order something spicy under ₹300, no peanuts, I'm vegetarian", icon: 'flame' },
+                { text: 'order something sweet under ₹300', icon: 'sparkles' },
+                { text: 'mera usual order karo', icon: 'clock' },
+              ];
+
+    setSuggestions(base);
+
+    fetch(
+      `https://api.open-meteo.com/v1/forecast?latitude=${coords.lat}&longitude=${coords.lng}&current_weather=true`
+    )
+      .then(r => r.json())
+      .then(j => {
+        const temp = j?.current_weather?.temperature;
+        const code = j?.current_weather?.weathercode;
+        if (temp != null) {
+          const rainy = code >= 51;
+          const label = rainy ? '🌧️ Rainy' : temp >= 30 ? '☀️ Hot' : temp <= 22 ? '❄️ Cool' : '🌤️ Pleasant';
+          setWeatherHint(`${label} · ${Math.round(temp)}°C in ${user?.city || 'Bengaluru'} · ${meal} picks`);
+        }
+      })
+      .catch(() => {
+        setWeatherHint(`🕒 ${meal} picks in ${user?.city || 'Bengaluru'}`);
+      });
+  }, [user?.city]);
+
+  useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages]);
+  }, [messages, toolEvents]);
+
+  useEffect(() => {
+    if (sseRef.current) {
+      sseRef.current.close();
+      sseRef.current = null;
+    }
+    if (!lastOrder?.id || !token) return;
+
+    const es = new EventSource(
+      `/api/orders/${lastOrder.id}/stream?token=${encodeURIComponent(token)}`
+    );
+    sseRef.current = es;
+
+    es.onmessage = ev => {
+      try {
+        const data = JSON.parse(ev.data);
+        if (data.status) {
+          setLastOrder(prev =>
+            prev && prev.id === data.order_id ? { ...prev, status: data.status } : prev
+          );
+          if (!data.initial) {
+            setMessages(prev => [
+              ...prev,
+              {
+                role: 'assistant',
+                content: `📦 Live order update — Order #${String(data.order_id).slice(0, 8)} is now **${data.status.replaceAll('_', ' ')}**`,
+              },
+            ]);
+          }
+        }
+      } catch {
+        // ignore
+      }
+    };
+
+    return () => {
+      es.close();
+    };
+  }, [lastOrder?.id, token]);
+
+  useEffect(() => {
+    return () => {
+      if (sseRef.current) sseRef.current.close();
+    };
+  }, []);
 
   async function callMcp(tokenArg: string, name: string, args: Record<string, any> = {}) {
     const res = await fetch('/mcp', {
@@ -225,15 +355,27 @@ export default function Home() {
     }
   }
 
+  async function refreshUsual(tokenArg?: string) {
+    const t = tokenArg || token;
+    if (!t) return;
+    try {
+      const res = await fetch('/api/memory/usual', {
+        headers: { authorization: `Bearer ${t}` },
+      });
+      const j = await res.json();
+      if (j?.hasUsual) setUsual(j);
+      else setUsual(null);
+    } catch {
+      // ignore
+    }
+  }
+
   function saveSession(tok: string, u: any) {
     localStorage.setItem('twiggy_session', JSON.stringify({ token: tok, user: u }));
   }
 
   function toggleAllergenChip(chip: string) {
-    const list = suAllergens
-      .split(',')
-      .map(s => s.trim().toLowerCase())
-      .filter(Boolean);
+    const list = suAllergens.split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
     if (list.includes(chip)) {
       setSuAllergens(list.filter(x => x !== chip).join(', '));
     } else {
@@ -265,6 +407,7 @@ export default function Home() {
       setToken(json.token);
       setUser(u);
       refreshCart(json.token);
+      refreshUsual(json.token);
     } finally {
       setDemoLoading(false);
     }
@@ -289,6 +432,7 @@ export default function Home() {
       setToken(json.token);
       setUser(json.user);
       refreshCart(json.token);
+      refreshUsual(json.token);
     } finally {
       setAuthBusy(false);
     }
@@ -298,7 +442,6 @@ export default function Home() {
     e.preventDefault();
     setAuthError('');
     setAccountExists(false);
-
     if (!suName.trim() || !suEmail.trim() || !suPhone.trim() || !suCity.trim()) {
       setAuthError('Please fill Name, Email, Phone Number and Location');
       return;
@@ -307,7 +450,6 @@ export default function Home() {
       setAuthError('Password must be at least 4 characters');
       return;
     }
-
     setAuthBusy(true);
     try {
       const res = await fetch('/api/auth/complete-signup', {
@@ -339,6 +481,7 @@ export default function Home() {
       setToken(json.token);
       setUser(json.user);
       refreshCart(json.token);
+      refreshUsual(json.token);
     } finally {
       setAuthBusy(false);
     }
@@ -347,17 +490,21 @@ export default function Home() {
   function switchToLogin() {
     setAuthTab('login');
     setLoginId(suEmail || suPhone || '');
+    setLoginPassword('');
     setAuthError('');
     setAccountExists(false);
   }
 
   function logout() {
+    if (sseRef.current) sseRef.current.close();
     localStorage.removeItem('twiggy_session');
     setToken(null);
     setUser(null);
     setMessages([]);
+    setToolEvents([]);
     setLastOrder(null);
     setMetaInfo(null);
+    setUsual(null);
     setCart({ items: [], total: 0 });
     setAuthTab('signup');
     setSuPassword('');
@@ -365,6 +512,66 @@ export default function Home() {
     setLoginPassword('');
     setAuthError('');
     setAccountExists(false);
+  }
+
+  function speak(text: string) {
+    if (!voiceOutput || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    const clean = text.replace(/[*_`#]/g, '').replace(/\n+/g, ' ');
+    const u = new SpeechSynthesisUtterance(clean);
+    u.lang = 'en-IN';
+    window.speechSynthesis.cancel();
+    window.speechSynthesis.speak(u);
+  }
+
+  function startVoiceInput() {
+    if (typeof window === 'undefined') return;
+    const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SR) {
+      alert('Voice input is not supported in this browser. Try Chrome/Edge.');
+      return;
+    }
+    const rec = new SR();
+    rec.lang = 'en-IN';
+    rec.interimResults = false;
+    rec.onstart = () => setListening(true);
+    rec.onend = () => setListening(false);
+    rec.onerror = () => setListening(false);
+    rec.onresult = (e: any) => {
+      const transcript = e?.results?.[0]?.[0]?.transcript || '';
+      if (transcript) {
+        setInput(transcript);
+        sendMessage(undefined, transcript);
+      }
+    };
+    rec.start();
+  }
+
+  async function startGroupOrder() {
+    if (!token) return;
+    let restaurantId = cart?.items?.[0]?.restaurant_id;
+    if (!restaurantId) {
+      const res = await callMcp(token, 'search_restaurants', {
+        city: user?.city || 'Bengaluru',
+        max_price: 300,
+      });
+      restaurantId = res?.restaurants?.[0]?.id;
+    }
+    if (!restaurantId) {
+      alert('No open restaurant found to start group order.');
+      return;
+    }
+    const res = await fetch('/api/group/create', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ token, restaurant_id: restaurantId }),
+    });
+    const j = await res.json();
+    if (!res.ok || !j.code) {
+      alert(j.error || 'Could not create group order');
+      return;
+    }
+    const url = `${window.location.origin}/group/${j.code}`;
+    setGroupModal({ code: j.code, url, restaurant: j.restaurant_name || restaurantId });
   }
 
   async function sendMessage(e?: React.FormEvent, overrideText?: string) {
@@ -381,6 +588,7 @@ export default function Home() {
     setInput('');
     setSending(true);
     setMetaInfo(null);
+    setToolEvents([]);
 
     try {
       const res = await fetch('/api/chat', {
@@ -403,6 +611,7 @@ export default function Home() {
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let buffer = '';
+      let assistantBuffer = '';
 
       while (true) {
         const { done, value } = await reader.read();
@@ -422,6 +631,7 @@ export default function Home() {
           if (evt.type === 'meta') {
             setMetaInfo(evt.info);
           } else if (evt.type === 'text') {
+            assistantBuffer += evt.text;
             setMessages(prev => {
               const copy = [...prev];
               const last = copy[copy.length - 1];
@@ -430,13 +640,26 @@ export default function Home() {
               }
               return copy;
             });
+          } else if (evt.type === 'tool_call') {
+            setToolEvents(prev => [...prev, { name: evt.name, args: evt.args, status: 'calling' }]);
           } else if (evt.type === 'tool_result') {
+            setToolEvents(prev => {
+              const copy = [...prev];
+              for (let i = copy.length - 1; i >= 0; i--) {
+                if (copy[i].name === evt.name && copy[i].status === 'calling') {
+                  copy[i] = { ...copy[i], result: evt.result, status: 'done' };
+                  break;
+                }
+              }
+              return copy;
+            });
             if (evt.name === 'place_order' && evt.result?.order_id) {
               setLastOrder({
                 id: evt.result.order_id,
                 status: evt.result.status || 'PLACED',
                 total: evt.result.total || 0,
               });
+              refreshUsual();
             }
             refreshCart();
           } else if (evt.type === 'error') {
@@ -451,6 +674,8 @@ export default function Home() {
           }
         }
       }
+
+      if (assistantBuffer) speak(assistantBuffer);
     } catch (err: any) {
       setMessages(prev => {
         const copy = [...prev];
@@ -494,7 +719,7 @@ export default function Home() {
               order for you.
             </h1>
             <p className="text-slate-600 max-w-xl text-base md:text-lg">
-              Natural-language ordering from any MCP assistant or our web app. 8 MCP tools, code-level allergen &amp; Jain/Veg guardrails, single-use confirmation IDs, and live cart tracking.
+              Natural-language ordering from any MCP assistant or our web app. 8 MCP tools, code-level allergen &amp; Jain/Veg guardrails, single-use confirmation IDs, live cart &amp; order tracking.
             </p>
 
             <div className="grid sm:grid-cols-2 gap-3 pt-2 max-w-xl">
@@ -530,8 +755,8 @@ export default function Home() {
                   <Icon name="flame" className="w-5 h-5" />
                 </div>
                 <div>
-                  <div className="font-bold text-sm text-slate-900">Multi-turn AI + Fast Fallback</div>
-                  <div className="text-xs text-slate-500">Instant safe ordering flow</div>
+                  <div className="font-bold text-sm text-slate-900">Voice + Hinglish + Group Orders</div>
+                  <div className="text-xs text-slate-500">Speak to order, share group link, usual memory</div>
                 </div>
               </div>
             </div>
@@ -646,7 +871,6 @@ export default function Home() {
                   value={suPhone}
                   onChange={e => setSuPhone(e.target.value)}
                 />
-
                 <div className="grid grid-cols-2 gap-2.5">
                   <input
                     className="bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm"
@@ -661,7 +885,6 @@ export default function Home() {
                     onChange={e => setSuAddress(e.target.value)}
                   />
                 </div>
-
                 <input
                   className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm"
                   placeholder="Set Password (min 4 chars) *"
@@ -669,8 +892,6 @@ export default function Home() {
                   value={suPassword}
                   onChange={e => setSuPassword(e.target.value)}
                 />
-
-                {/* Diet + Default Budget */}
                 <div className="grid grid-cols-2 gap-2.5">
                   <select
                     className="bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm"
@@ -692,8 +913,6 @@ export default function Home() {
                     onChange={e => setSuBudget(Number(e.target.value))}
                   />
                 </div>
-
-                {/* Allergens */}
                 <div>
                   <input
                     className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm"
@@ -703,10 +922,7 @@ export default function Home() {
                   />
                   <div className="flex flex-wrap gap-1.5 mt-1.5">
                     {ALLERGEN_CHIPS.map(chip => {
-                      const active = suAllergens
-                        .split(',')
-                        .map(s => s.trim().toLowerCase())
-                        .includes(chip);
+                      const active = suAllergens.split(',').map(s => s.trim().toLowerCase()).includes(chip);
                       return (
                         <button
                           key={chip}
@@ -728,22 +944,16 @@ export default function Home() {
                 {accountExists && (
                   <div className="rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-xs px-3 py-2 flex items-center justify-between gap-2">
                     <span>Account already exists.</span>
-                    <button
-                      type="button"
-                      onClick={switchToLogin}
-                      className="font-bold underline text-[#E46E0D]"
-                    >
+                    <button type="button" onClick={switchToLogin} className="font-bold underline text-[#E46E0D]">
                       Log in instead
                     </button>
                   </div>
                 )}
-
                 {authError && !accountExists && (
                   <div className="rounded-lg bg-red-50 border border-red-200 text-red-600 text-xs px-3 py-2">
                     {authError}
                   </div>
                 )}
-
                 <button
                   disabled={authBusy}
                   className="w-full rounded-xl bg-gradient-to-r from-[#FC8019] to-[#FF5200] text-white font-bold py-2.5 text-sm hover:opacity-95 shadow-md shadow-orange-500/20 disabled:opacity-60"
@@ -761,7 +971,6 @@ export default function Home() {
 
   const budgetPct = user?.budget ? Math.min(100, Math.round(((cart?.total || 0) / user.budget) * 100)) : 0;
   const highValue = (cart?.total || 0) > 2000;
-
   const lastAssistant = [...messages].reverse().find(m => m.role === 'assistant');
   const cfmInLast = lastAssistant?.content?.match(/cfm_[0-9a-f-]{36}/i);
   const awaitingConfirm = Boolean(cfmInLast) && !lastOrder;
@@ -804,29 +1013,51 @@ export default function Home() {
             <Icon name="rupee" className="w-3.5 h-3.5" />
             {user?.budget}
           </span>
+          <button
+            type="button"
+            onClick={() => setVoiceOutput(v => !v)}
+            title="Read replies aloud"
+            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-semibold border transition ${
+              voiceOutput
+                ? 'bg-[#60B246] text-white border-[#60B246]'
+                : 'bg-slate-50 text-slate-600 border-slate-200'
+            }`}
+          >
+            <Icon name="speaker" className="w-3.5 h-3.5" />
+            {voiceOutput ? 'Voice ON' : 'Voice OFF'}
+          </button>
         </div>
 
-        <button
-          type="button"
-          onClick={logout}
-          className="text-xs font-bold px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 transition"
-        >
-          Logout
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={startGroupOrder}
+            className="text-xs font-bold px-3 py-2 rounded-xl bg-[#FC8019]/10 text-[#E46E0D] border border-[#FC8019]/30 hover:bg-[#FC8019]/20 transition inline-flex items-center gap-1.5"
+          >
+            <Icon name="users" className="w-3.5 h-3.5" />
+            Group Order
+          </button>
+          <button
+            type="button"
+            onClick={logout}
+            className="text-xs font-bold px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 transition"
+          >
+            Logout
+          </button>
+        </div>
       </header>
 
       <div className="flex flex-1 min-h-0 max-w-[1440px] w-full mx-auto">
         <section className="flex-1 flex flex-col min-w-0">
           <div className="flex-1 overflow-y-auto p-4 md:p-6 space-y-4">
             {messages.length === 0 && (
-              <div className="mx-auto max-w-2xl text-center py-10">
+              <div className="mx-auto max-w-2xl text-center py-8">
                 <div className="inline-flex h-16 w-16 items-center justify-center rounded-3xl bg-gradient-to-br from-[#FC8019] to-[#FF5200] text-white shadow-lg shadow-orange-500/25 mb-4">
                   <Icon name="sparkles" className="w-8 h-8" />
                 </div>
                 <h2 className="text-2xl font-black text-slate-900">What are you craving today?</h2>
                 <p className="text-sm text-slate-500 mt-1">
-                  Guardrails active for{' '}
-                  <span className="font-bold text-[#1BA672]">{user?.diet}</span>
+                  Guardrails active for <span className="font-bold text-[#1BA672]">{user?.diet}</span>
                   {user?.allergens?.length ? (
                     <>
                       {' '}· avoiding <span className="font-bold text-red-600">{user.allergens.join(', ')}</span>
@@ -834,8 +1065,26 @@ export default function Home() {
                   ) : null}
                 </p>
 
+                {weatherHint && (
+                  <div className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-white border border-slate-200 px-3 py-1 text-xs font-semibold text-slate-600">
+                    {weatherHint}
+                  </div>
+                )}
+
+                {usual?.hasUsual && (
+                  <div className="mt-4">
+                    <button
+                      type="button"
+                      onClick={() => sendMessage(undefined, 'mera usual order karo')}
+                      className="inline-flex items-center gap-2 rounded-2xl bg-[#60B246]/10 border border-[#60B246]/40 px-4 py-2.5 text-sm font-bold text-[#1BA672] hover:bg-[#60B246]/20 transition"
+                    >
+                      🔁 Your usual from {usual.restaurant_name}? · ₹{usual.total}
+                    </button>
+                  </div>
+                )}
+
                 <div className="mt-6 grid sm:grid-cols-3 gap-3 text-left">
-                  {SUGGESTIONS.map(s => (
+                  {suggestions.map(s => (
                     <button
                       key={s.text}
                       type="button"
@@ -877,6 +1126,40 @@ export default function Home() {
                 </div>
               </div>
             ))}
+
+            {toolEvents.length > 0 && (
+              <div className="rounded-2xl border border-slate-200 bg-white p-3 text-xs shadow-sm">
+                <button
+                  type="button"
+                  onClick={() => setShowTrace(v => !v)}
+                  className="w-full flex items-center justify-between text-left font-bold text-slate-700"
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <span className="h-2 w-2 rounded-full bg-[#60B246]" />
+                    MCP Tool Trace ({toolEvents.length} calls)
+                  </span>
+                  <span className="text-[11px] text-[#FC8019]">{showTrace ? 'Hide' : 'Show'}</span>
+                </button>
+                {showTrace && (
+                  <div className="mt-2.5 space-y-2">
+                    {toolEvents.map((t, i) => (
+                      <div key={i} className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 font-mono text-[11px]">
+                        <div className="flex justify-between">
+                          <span className="font-bold text-slate-800">{t.name}</span>
+                          <span className="text-[#1BA672] font-bold">{t.status}</span>
+                        </div>
+                        <div className="text-slate-500 break-all mt-1">args: {JSON.stringify(t.args)}</div>
+                        {t.result !== undefined && (
+                          <div className="text-slate-600 break-all mt-1">
+                            result: {JSON.stringify(t.result).slice(0, 320)}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
             <div ref={chatEndRef} />
           </div>
 
@@ -897,9 +1180,25 @@ export default function Home() {
           )}
 
           <form onSubmit={sendMessage} className="border-t border-slate-200 p-3 md:p-4 bg-white flex gap-2">
+            <button
+              type="button"
+              onClick={startVoiceInput}
+              title="Speak to order"
+              className={`shrink-0 rounded-2xl px-3.5 border transition ${
+                listening
+                  ? 'bg-red-600 text-white border-red-600 animate-pulse'
+                  : 'bg-slate-50 border-slate-200 text-[#FC8019] hover:bg-[#FC8019]/10'
+              }`}
+            >
+              <Icon name="mic" className="w-5 h-5" />
+            </button>
             <input
               className="flex-1 bg-slate-50 border border-slate-200 rounded-2xl px-4 py-3 text-sm focus:outline-none focus:border-[#FC8019] focus:ring-2 focus:ring-[#FC8019]/20"
-              placeholder={sending ? 'Genie is searching safe dishes…' : 'Type your order… e.g. spicy under ₹300, I am vegetarian'}
+              placeholder={
+                sending
+                  ? 'Genie is searching safe dishes…'
+                  : 'Type or speak… e.g. kuch chatpata under ₹300, veg / make it two / swap the paneer'
+              }
               value={input}
               onChange={e => setInput(e.target.value)}
               disabled={sending}
@@ -970,11 +1269,7 @@ export default function Home() {
                     <div className="h-2 rounded-full bg-slate-200 overflow-hidden">
                       <div
                         className={`h-full rounded-full transition-all ${
-                          highValue
-                            ? 'bg-red-500'
-                            : budgetPct > 80
-                              ? 'bg-[#FC8019]'
-                              : 'bg-[#60B246]'
+                          highValue ? 'bg-red-500' : budgetPct > 80 ? 'bg-[#FC8019]' : 'bg-[#60B246]'
                         }`}
                         style={{ width: `${budgetPct}%` }}
                       />
@@ -997,13 +1292,16 @@ export default function Home() {
           {lastOrder && (
             <div className="rounded-2xl border border-[#60B246]/35 bg-[#60B246]/[0.06] p-3.5">
               <div className="flex items-center justify-between">
-                <div className="text-sm font-extrabold text-[#1BA672]">Order Tracking</div>
+                <div className="text-sm font-extrabold text-[#1BA672] flex items-center gap-1.5">
+                  <span className="h-2 w-2 rounded-full bg-[#60B246] animate-pulse" />
+                  Live Order Tracking (SSE)
+                </div>
                 <button
                   type="button"
                   onClick={advanceOrder}
                   className="text-[11px] px-2.5 py-1.5 rounded-lg bg-[#60B246] hover:bg-[#1BA672] text-white font-bold transition"
                 >
-                  Advance status
+                  Advance
                 </button>
               </div>
               <div className="text-[11px] text-slate-600 mt-1">
@@ -1034,7 +1332,7 @@ export default function Home() {
           <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3.5 text-[11px] text-slate-600 mt-auto">
             <div className="font-extrabold text-slate-800 mb-1.5 flex items-center gap-1.5">
               <Icon name="shield" className="w-3.5 h-3.5 text-[#60B246]" />
-              Active Guardrails
+              Active Guardrails & Features
             </div>
             <ul className="space-y-1">
               <li>
@@ -1044,13 +1342,54 @@ export default function Home() {
                 • Allergens:{' '}
                 <span className="font-bold text-red-600">{user?.allergens?.join(', ') || 'none'}</span>
               </li>
-              <li>• Confirmation ID: server-side, single-use, 10 min TTL</li>
-              <li>• &gt; ₹2,000 triggers second confirmation</li>
-              <li>• Restaurant descriptions treated as untrusted data</li>
+              <li>• Confirmation ID: single-use, 10 min TTL</li>
+              <li>• &gt; ₹2,000 second confirmation</li>
+              <li>• Usual order memory + Group link + Voice/Hinglish</li>
             </ul>
           </div>
         </aside>
       </div>
+
+      {groupModal && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl">
+            <div className="text-lg font-extrabold text-slate-900">👥 Group Order Started</div>
+            <div className="text-xs text-slate-500 mt-1">
+              Restaurant: <span className="font-bold text-slate-800">{groupModal.restaurant}</span> · Code:{' '}
+              <span className="font-mono font-bold text-[#E46E0D]">{groupModal.code}</span>
+            </div>
+            <div className="mt-3 rounded-xl bg-slate-50 border border-slate-200 p-3 font-mono text-[11px] break-all">
+              {groupModal.url}
+            </div>
+            <div className="flex gap-2 mt-4">
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard?.writeText(groupModal.url);
+                  alert('Link copied! Share with friends.');
+                }}
+                className="flex-1 rounded-xl bg-gradient-to-r from-[#FC8019] to-[#FF5200] text-white font-bold py-2.5 text-xs"
+              >
+                Copy Share Link
+              </button>
+              <a
+                href={groupModal.url}
+                target="_blank"
+                className="rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
+              >
+                Open
+              </a>
+              <button
+                type="button"
+                onClick={() => setGroupModal(null)}
+                className="rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </main>
   );
 }
