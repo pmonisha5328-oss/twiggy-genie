@@ -95,10 +95,11 @@ export async function POST(req: NextRequest) {
         budget: user.budget,
       },
     });
-  } catch (e: any) {
+    } catch (e: any) {
+    const detail = e?.cause?.message || e?.cause || e?.message || String(e);
+    console.error('[complete-signup] DB error:', detail, e);
     return NextResponse.json(
-      { error: 'SERVER_ERROR', detail: e?.message ?? String(e) },
+      { error: 'SERVER_ERROR', detail: String(detail) },
       { status: 500 }
     );
   }
-}

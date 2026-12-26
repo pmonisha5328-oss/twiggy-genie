@@ -10,17 +10,18 @@ function hashPassword(pw: string) {
 
 export async function POST(req: NextRequest) {
   try {
-    const { identifier, email, phone, password } = await req.json();
-    const id = String(identifier || email || phone || '').trim().toLowerCase();
+    const body = await req.json();
+    const rawId = String(body?.identifier || body?.email || body?.phone || '').trim();
+    const password = String(body?.password || '');
 
-    if (!id || !password) {
+    if (!rawId || !password) {
       return NextResponse.json({ error: 'CREDENTIALS_REQUIRED' }, { status: 400 });
     }
 
     const rows = await db
       .select()
       .from(users)
-      .where(or(eq(users.email, id), eq(users.phone, String(identifier || phone || '').trim())))
+      .where(or(eq(users.email, rawId.toLowerCase()), eq(users.phone, rawId)))
       .limit(1);
 
     const user = rows[0];
@@ -43,6 +44,11 @@ export async function POST(req: NextRequest) {
       },
     });
   } catch (e: any) {
-    return NextResponse.json({ error: 'SERVER_ERROR', detail: e?.message ?? String(e) }, { status: 500 });
+    const detail = e?.cause?.message || e?.cause || e?.message || String(e);
+    console.error('[login] DB error:', detail, e);
+    return NextResponse.json(
+      { error: 'SERVER_ERROR', detail: String(detail) },
+      { status: 500 }
+    );
   }
 }
