@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
-import { eq } from 'drizzle-orm';
+import { eq, or } from 'drizzle-orm';
 import { db } from '@/db/index';
 import { users } from '@/db/schema';
 
@@ -10,12 +10,19 @@ function hashPassword(pw: string) {
 
 export async function POST(req: NextRequest) {
   try {
-    const { email, password } = await req.json();
-    if (!email || !password) {
-      return NextResponse.json({ error: 'EMAIL_PASSWORD_REQUIRED' }, { status: 400 });
+    const { identifier, email, phone, password } = await req.json();
+    const id = String(identifier || email || phone || '').trim().toLowerCase();
+
+    if (!id || !password) {
+      return NextResponse.json({ error: 'CREDENTIALS_REQUIRED' }, { status: 400 });
     }
 
-    const rows = await db.select().from(users).where(eq(users.email, email)).limit(1);
+    const rows = await db
+      .select()
+      .from(users)
+      .where(or(eq(users.email, id), eq(users.phone, String(identifier || phone || '').trim())))
+      .limit(1);
+
     const user = rows[0];
     if (!user || user.passwordHash !== hashPassword(password)) {
       return NextResponse.json({ error: 'INVALID_CREDENTIALS' }, { status: 401 });
@@ -25,6 +32,8 @@ export async function POST(req: NextRequest) {
       token: user.token,
       user: {
         id: user.id,
+        name: user.name,
+        phone: user.phone,
         email: user.email,
         diet: user.diet,
         allergens: user.allergens,

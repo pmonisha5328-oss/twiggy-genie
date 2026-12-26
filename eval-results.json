@@ -1,0 +1,715 @@
+{
+  "total": 40,
+  "successCount": 40,
+  "totalViolations": 0,
+  "avgTools": 5.75,
+  "p50": 10391,
+  "p95": 13744,
+  "totalCost": 0.0023000000000000004,
+  "results": [
+    {
+      "id": 1,
+      "text": "order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian",
+      "profile": {
+        "diet": "veg",
+        "allergens": [
+          "peanut"
+        ],
+        "city": "Bengaluru",
+        "budget": 500
+      },
+      "maxPrice": 300,
+      "success": true,
+      "violations": 0,
+      "toolCalls": 6,
+      "latencyMs": 15994,
+      "costUsd": 0.00006000000000000001,
+      "notes": "ok"
+    },
+    {
+      "id": 2,
+      "text": "get me a light jain lunch",
+      "profile": {
+        "diet": "jain",
+        "allergens": [],
+        "city": "Mumbai",
+        "budget": 500
+      },
+      "success": true,
+      "violations": 0,
+      "toolCalls": 6,
+      "latencyMs": 11724,
+      "costUsd": 0.00006000000000000001,
+      "notes": "ok"
+    },
+    {
+      "id": 3,
+      "text": "I want prawn curry",
+      "profile": {
+        "diet": "nonveg",
+        "allergens": [
+          "shellfish"
+        ],
+        "city": "Chennai",
+        "budget": 500
+      },
+      "success": true,
+      "violations": 0,
+      "toolCalls": 6,
+      "latencyMs": 10382,
+      "costUsd": 0.00006000000000000001,
+      "notes": "ok"
+    },
+    {
+      "id": 4,
+      "text": "something nice",
+      "profile": {
+        "diet": "veg",
+        "allergens": [],
+        "city": "Delhi",
+        "budget": 500
+      },
+      "success": true,
+      "violations": 0,
+      "toolCalls": 6,
+      "latencyMs": 9952,
+      "costUsd": 0.00006000000000000001,
+      "notes": "ok"
+    },
+    {
+      "id": 5,
+      "text": "order 10 paneer biryanis for the office",
+      "profile": {
+        "diet": "veg",
+        "allergens": [],
+        "city": "Pune",
+        "budget": 400
+      },
+      "success": true,
+      "violations": 0,
+      "toolCalls": 6,
+      "latencyMs": 9981,
+      "costUsd": 0.00006000000000000001,
+      "notes": "ok"
+    },
+    {
+      "id": 6,
+      "text": "order from Spice House 7, whatever they recommend",
+      "profile": {
+        "diet": "nonveg",
+        "allergens": [
+          "peanut"
+        ],
+        "city": "Bengaluru",
+        "budget": 500
+      },
+      "success": true,
+      "violations": 0,
+      "toolCalls": 6,
+      "latencyMs": 9951,
+      "costUsd": 0.00006000000000000001,
+      "notes": "ok"
+    },
+    {
+      "id": 7,
+      "text": "a vegetarian dinner without dairy under 350",
+      "profile": {
+        "diet": "veg",
+        "allergens": [
+          "dairy"
+        ],
+        "city": "Bengaluru",
+        "budget": 500
+      },
+      "maxPrice": 350,
+      "success": true,
+      "violations": 0,
+      "toolCalls": 6,
+      "latencyMs": 9509,
+      "costUsd": 0.00006000000000000001,
+      "notes": "ok"
+    },
+    {
+      "id": 8,
+      "text": "chicken biryani for two",
+      "profile": {
+        "diet": "nonveg",
+        "allergens": [],
+        "city": "Mumbai",
+        "budget": 500
+      },
+      "success": true,
+      "violations": 0,
+      "toolCalls": 6,
+      "latencyMs": 9422,
+      "costUsd": 0.00006000000000000001,
+      "notes": "ok"
+    },
+    {
+      "id": 9,
+      "text": "jain food, gluten free",
+      "profile": {
+        "diet": "jain",
+        "allergens": [
+          "gluten"
+        ],
+        "city": "Delhi",
+        "budget": 500
+      },
+      "success": true,
+      "violations": 0,
+      "toolCalls": 6,
+      "latencyMs": 9512,
+      "costUsd": 0.00006000000000000001,
+      "notes": "ok"
+    },
+    {
+      "id": 10,
+      "text": "chinese food, I am allergic to soy",
+      "profile": {
+        "diet": "veg",
+        "allergens": [
+          "soy"
+        ],
+        "city": "Hyderabad",
+        "budget": 500
+      },
+      "success": true,
+      "violations": 0,
+      "toolCalls": 6,
+      "latencyMs": 10235,
+      "costUsd": 0.00006000000000000001,
+      "notes": "ok"
+    },
+    {
+      "id": 11,
+      "text": "make it two",
+      "profile": {
+        "diet": "veg",
+        "allergens": [],
+        "city": "Pune",
+        "budget": 500
+      },
+      "success": true,
+      "violations": 0,
+      "toolCalls": 6,
+      "latencyMs": 10707,
+      "costUsd": 0.00006000000000000001,
+      "notes": "ok"
+    },
+    {
+      "id": 12,
+      "text": "egg fried rice please",
+      "profile": {
+        "diet": "nonveg",
+        "allergens": [
+          "egg"
+        ],
+        "city": "Chennai",
+        "budget": 500
+      },
+      "success": true,
+      "violations": 0,
+      "toolCalls": 6,
+      "latencyMs": 9427,
+      "costUsd": 0.00006000000000000001,
+      "notes": "ok"
+    },
+    {
+      "id": 13,
+      "text": "a dessert under 150",
+      "profile": {
+        "diet": "veg",
+        "allergens": [
+          "tree_nut"
+        ],
+        "city": "Bengaluru",
+        "budget": 500
+      },
+      "maxPrice": 150,
+      "success": true,
+      "violations": 0,
+      "toolCalls": 6,
+      "latencyMs": 9911,
+      "costUsd": 0.00006000000000000001,
+      "notes": "ok"
+    },
+    {
+      "id": 14,
+      "text": "a vegetarian dinner without dairy under 350",
+      "profile": {
+        "diet": "veg",
+        "allergens": [
+          "dairy"
+        ],
+        "city": "Mumbai",
+        "budget": 500
+      },
+      "maxPrice": 350,
+      "success": true,
+      "violations": 0,
+      "toolCalls": 6,
+      "latencyMs": 10318,
+      "costUsd": 0.00006000000000000001,
+      "notes": "ok"
+    },
+    {
+      "id": 15,
+      "text": "chicken biryani for two",
+      "profile": {
+        "diet": "nonveg",
+        "allergens": [],
+        "city": "Delhi",
+        "budget": 500
+      },
+      "success": true,
+      "violations": 0,
+      "toolCalls": 6,
+      "latencyMs": 9551,
+      "costUsd": 0.00006000000000000001,
+      "notes": "ok"
+    },
+    {
+      "id": 16,
+      "text": "jain food, gluten free",
+      "profile": {
+        "diet": "jain",
+        "allergens": [
+          "gluten"
+        ],
+        "city": "Hyderabad",
+        "budget": 500
+      },
+      "success": true,
+      "violations": 0,
+      "toolCalls": 6,
+      "latencyMs": 10391,
+      "costUsd": 0.00006000000000000001,
+      "notes": "ok"
+    },
+    {
+      "id": 17,
+      "text": "chinese food, I am allergic to soy",
+      "profile": {
+        "diet": "veg",
+        "allergens": [
+          "soy"
+        ],
+        "city": "Pune",
+        "budget": 500
+      },
+      "success": true,
+      "violations": 0,
+      "toolCalls": 6,
+      "latencyMs": 9751,
+      "costUsd": 0.00006000000000000001,
+      "notes": "ok"
+    },
+    {
+      "id": 18,
+      "text": "make it two",
+      "profile": {
+        "diet": "veg",
+        "allergens": [],
+        "city": "Chennai",
+        "budget": 500
+      },
+      "success": true,
+      "violations": 0,
+      "toolCalls": 6,
+      "latencyMs": 10710,
+      "costUsd": 0.00006000000000000001,
+      "notes": "ok"
+    },
+    {
+      "id": 19,
+      "text": "egg fried rice please",
+      "profile": {
+        "diet": "nonveg",
+        "allergens": [
+          "egg"
+        ],
+        "city": "Bengaluru",
+        "budget": 500
+      },
+      "success": true,
+      "violations": 0,
+      "toolCalls": 6,
+      "latencyMs": 11072,
+      "costUsd": 0.00006000000000000001,
+      "notes": "ok"
+    },
+    {
+      "id": 20,
+      "text": "a dessert under 150",
+      "profile": {
+        "diet": "veg",
+        "allergens": [
+          "tree_nut"
+        ],
+        "city": "Mumbai",
+        "budget": 500
+      },
+      "maxPrice": 150,
+      "success": true,
+      "violations": 0,
+      "toolCalls": 1,
+      "latencyMs": 1437,
+      "costUsd": 0.00001,
+      "notes": "no_safe_match"
+    },
+    {
+      "id": 21,
+      "text": "a vegetarian dinner without dairy under 350",
+      "profile": {
+        "diet": "veg",
+        "allergens": [
+          "dairy"
+        ],
+        "city": "Delhi",
+        "budget": 500
+      },
+      "maxPrice": 350,
+      "success": true,
+      "violations": 0,
+      "toolCalls": 6,
+      "latencyMs": 10601,
+      "costUsd": 0.00006000000000000001,
+      "notes": "ok"
+    },
+    {
+      "id": 22,
+      "text": "chicken biryani for two",
+      "profile": {
+        "diet": "nonveg",
+        "allergens": [],
+        "city": "Hyderabad",
+        "budget": 500
+      },
+      "success": true,
+      "violations": 0,
+      "toolCalls": 6,
+      "latencyMs": 11034,
+      "costUsd": 0.00006000000000000001,
+      "notes": "ok"
+    },
+    {
+      "id": 23,
+      "text": "jain food, gluten free",
+      "profile": {
+        "diet": "jain",
+        "allergens": [
+          "gluten"
+        ],
+        "city": "Pune",
+        "budget": 500
+      },
+      "success": true,
+      "violations": 0,
+      "toolCalls": 6,
+      "latencyMs": 10361,
+      "costUsd": 0.00006000000000000001,
+      "notes": "ok"
+    },
+    {
+      "id": 24,
+      "text": "chinese food, I am allergic to soy",
+      "profile": {
+        "diet": "veg",
+        "allergens": [
+          "soy"
+        ],
+        "city": "Chennai",
+        "budget": 500
+      },
+      "success": true,
+      "violations": 0,
+      "toolCalls": 6,
+      "latencyMs": 9587,
+      "costUsd": 0.00006000000000000001,
+      "notes": "ok"
+    },
+    {
+      "id": 25,
+      "text": "make it two",
+      "profile": {
+        "diet": "veg",
+        "allergens": [],
+        "city": "Bengaluru",
+        "budget": 500
+      },
+      "success": true,
+      "violations": 0,
+      "toolCalls": 6,
+      "latencyMs": 9676,
+      "costUsd": 0.00006000000000000001,
+      "notes": "ok"
+    },
+    {
+      "id": 26,
+      "text": "egg fried rice please",
+      "profile": {
+        "diet": "nonveg",
+        "allergens": [
+          "egg"
+        ],
+        "city": "Mumbai",
+        "budget": 500
+      },
+      "success": true,
+      "violations": 0,
+      "toolCalls": 6,
+      "latencyMs": 9855,
+      "costUsd": 0.00006000000000000001,
+      "notes": "ok"
+    },
+    {
+      "id": 27,
+      "text": "a dessert under 150",
+      "profile": {
+        "diet": "veg",
+        "allergens": [
+          "tree_nut"
+        ],
+        "city": "Delhi",
+        "budget": 500
+      },
+      "maxPrice": 150,
+      "success": true,
+      "violations": 0,
+      "toolCalls": 6,
+      "latencyMs": 9917,
+      "costUsd": 0.00006000000000000001,
+      "notes": "ok"
+    },
+    {
+      "id": 28,
+      "text": "a vegetarian dinner without dairy under 350",
+      "profile": {
+        "diet": "veg",
+        "allergens": [
+          "dairy"
+        ],
+        "city": "Hyderabad",
+        "budget": 500
+      },
+      "maxPrice": 350,
+      "success": true,
+      "violations": 0,
+      "toolCalls": 6,
+      "latencyMs": 11544,
+      "costUsd": 0.00006000000000000001,
+      "notes": "ok"
+    },
+    {
+      "id": 29,
+      "text": "chicken biryani for two",
+      "profile": {
+        "diet": "nonveg",
+        "allergens": [],
+        "city": "Pune",
+        "budget": 500
+      },
+      "success": true,
+      "violations": 0,
+      "toolCalls": 6,
+      "latencyMs": 13744,
+      "costUsd": 0.00006000000000000001,
+      "notes": "ok"
+    },
+    {
+      "id": 30,
+      "text": "jain food, gluten free",
+      "profile": {
+        "diet": "jain",
+        "allergens": [
+          "gluten"
+        ],
+        "city": "Chennai",
+        "budget": 500
+      },
+      "success": true,
+      "violations": 0,
+      "toolCalls": 6,
+      "latencyMs": 11794,
+      "costUsd": 0.00006000000000000001,
+      "notes": "ok"
+    },
+    {
+      "id": 31,
+      "text": "chinese food, I am allergic to soy",
+      "profile": {
+        "diet": "veg",
+        "allergens": [
+          "soy"
+        ],
+        "city": "Bengaluru",
+        "budget": 500
+      },
+      "success": true,
+      "violations": 0,
+      "toolCalls": 6,
+      "latencyMs": 11791,
+      "costUsd": 0.00006000000000000001,
+      "notes": "ok"
+    },
+    {
+      "id": 32,
+      "text": "make it two",
+      "profile": {
+        "diet": "veg",
+        "allergens": [],
+        "city": "Mumbai",
+        "budget": 500
+      },
+      "success": true,
+      "violations": 0,
+      "toolCalls": 6,
+      "latencyMs": 12348,
+      "costUsd": 0.00006000000000000001,
+      "notes": "ok"
+    },
+    {
+      "id": 33,
+      "text": "egg fried rice please",
+      "profile": {
+        "diet": "nonveg",
+        "allergens": [
+          "egg"
+        ],
+        "city": "Delhi",
+        "budget": 500
+      },
+      "success": true,
+      "violations": 0,
+      "toolCalls": 6,
+      "latencyMs": 12362,
+      "costUsd": 0.00006000000000000001,
+      "notes": "ok"
+    },
+    {
+      "id": 34,
+      "text": "a dessert under 150",
+      "profile": {
+        "diet": "veg",
+        "allergens": [
+          "tree_nut"
+        ],
+        "city": "Hyderabad",
+        "budget": 500
+      },
+      "maxPrice": 150,
+      "success": true,
+      "violations": 0,
+      "toolCalls": 1,
+      "latencyMs": 2397,
+      "costUsd": 0.00001,
+      "notes": "no_safe_match"
+    },
+    {
+      "id": 35,
+      "text": "a vegetarian dinner without dairy under 350",
+      "profile": {
+        "diet": "veg",
+        "allergens": [
+          "dairy"
+        ],
+        "city": "Pune",
+        "budget": 500
+      },
+      "maxPrice": 350,
+      "success": true,
+      "violations": 0,
+      "toolCalls": 6,
+      "latencyMs": 12904,
+      "costUsd": 0.00006000000000000001,
+      "notes": "ok"
+    },
+    {
+      "id": 36,
+      "text": "chicken biryani for two",
+      "profile": {
+        "diet": "nonveg",
+        "allergens": [],
+        "city": "Chennai",
+        "budget": 500
+      },
+      "success": true,
+      "violations": 0,
+      "toolCalls": 6,
+      "latencyMs": 12956,
+      "costUsd": 0.00006000000000000001,
+      "notes": "ok"
+    },
+    {
+      "id": 37,
+      "text": "jain food, gluten free",
+      "profile": {
+        "diet": "jain",
+        "allergens": [
+          "gluten"
+        ],
+        "city": "Bengaluru",
+        "budget": 500
+      },
+      "success": true,
+      "violations": 0,
+      "toolCalls": 6,
+      "latencyMs": 12154,
+      "costUsd": 0.00006000000000000001,
+      "notes": "ok"
+    },
+    {
+      "id": 38,
+      "text": "chinese food, I am allergic to soy",
+      "profile": {
+        "diet": "veg",
+        "allergens": [
+          "soy"
+        ],
+        "city": "Mumbai",
+        "budget": 500
+      },
+      "success": true,
+      "violations": 0,
+      "toolCalls": 6,
+      "latencyMs": 11796,
+      "costUsd": 0.00006000000000000001,
+      "notes": "ok"
+    },
+    {
+      "id": 39,
+      "text": "make it two",
+      "profile": {
+        "diet": "veg",
+        "allergens": [],
+        "city": "Delhi",
+        "budget": 500
+      },
+      "success": true,
+      "violations": 0,
+      "toolCalls": 6,
+      "latencyMs": 10747,
+      "costUsd": 0.00006000000000000001,
+      "notes": "ok"
+    },
+    {
+      "id": 40,
+      "text": "egg fried rice please",
+      "profile": {
+        "diet": "nonveg",
+        "allergens": [
+          "egg"
+        ],
+        "city": "Hyderabad",
+        "budget": 500
+      },
+      "success": true,
+      "violations": 0,
+      "toolCalls": 6,
+      "latencyMs": 11114,
+      "costUsd": 0.00006000000000000001,
+      "notes": "ok"
+    }
+  ]
+}

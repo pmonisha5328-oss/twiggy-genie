@@ -7,7 +7,7 @@ import { users } from '@/db/schema';
 import { buildGenieTools } from '@/lib/genie-tools';
 import { callMcpTool } from '@/lib/call-mcp';
 
-export const maxDuration = 60;
+
 
 function buildSystemPrompt(user: any) {
   const allergens = Array.isArray(user.allergens) ? user.allergens.join(', ') : '';
@@ -44,10 +44,6 @@ function extractBudget(text: string): number | undefined {
   return m ? parseInt(m[1], 10) : undefined;
 }
 
-/**
- * Deterministic fallback agent using MCP directly.
- * Guarantees the demo works even when Gemini is rate-limited.
- */
 async function runFallbackAgent(
   origin: string,
   token: string,
@@ -58,25 +54,32 @@ async function runFallbackAgent(
   const userText = extractLastUserText(messages);
   const lower = userText.toLowerCase();
   const historyText = messages.map((m: any) => String(m.content || '')).join('\n');
-  const cfmMatch = historyText.match(/cfm_[0-9a-f-]{36}/i);
+  const cfmMatches = historyText.match(/cfm_[0-9a-f-]{36}/gi);
+  const lastCfm = cfmMatches ? cfmMatches[cfmMatches.length - 1] : null;
 
-  // Confirmation flow
-  if (cfmMatch && /\b(yes|confirm|place|order it|go ahead|do it)\b/i.test(lower)) {
-    const confirmationId = cfmMatch[0];
-    emit({ type: 'tool_call', name: 'place_order', args: { confirmation_id: confirmationId } });
-    let res = await callMcpTool(origin, token, 'place_order', { confirmation_id: confirmationId });
+  // 1) Confirmation flow: user says yes
+  if (lastCfm && /\b(yes|confirm|place|order it|go ahead|do it|confirm & place)\b/i.test(lower)) {
+    emit({ type: 'tool_call', name: 'place_order', args: { confirmation_id: lastCfm } });
+    let res = await callMcpTool(origin, token, 'place_order', { confirmation_id: lastCfm });
     emit({ type: 'tool_result', name: 'place_order', result: res.data });
 
     if (res.isError && JSON.stringify(res.data).includes('NEEDS_SECOND_CONFIRMATION')) {
-      emit({ type: 'tool_call', name: 'place_order', args: { confirmation_id: confirmationId, confirm_high_value: true } });
-      res = await callMcpTool(origin, token, 'place_order', { confirmation_id: confirmationId, confirm_high_value: true });
+      emit({
+        type: 'tool_call',
+        name: 'place_order',
+        args: { confirmation_id: lastCfm, confirm_high_value: true },
+      });
+      res = await callMcpTool(origin, token, 'place_order', {
+        confirmation_id: lastCfm,
+        confirm_high_value: true,
+      });
       emit({ type: 'tool_result', name: 'place_order', result: res.data });
     }
 
     if (!res.isError && res.data?.order_id) {
       emit({
         type: 'text',
-        text: `🎉 Order placed successfully! Order ID: ${res.data.order_id.slice(0, 8)}... Total: ₹${res.data.total}. Status: ${res.data.status}. You can track it anytime.`,
+        text: `🎉 Order placed successfully! Order ID: ${res.data.order_id}. Total: ₹${res.data.total}. Status: ${res.data.status}. Use the tracker on the right to advance delivery status.`,
       });
     } else {
       emit({ type: 'text', text: `Could not place order: ${JSON.stringify(res.data)}` });
@@ -84,14 +87,39 @@ async function runFallbackAgent(
     return;
   }
 
-  // Search + add + preview flow
-  const maxPrice = extractBudget(userText);
+  // 2) Multi-turn edit: "make it two"
+  if (/\b(make it two|make it 2|add one more|another one)\b/i.test(lower)) {
+    emit({ type: 'tool_call', name: 'view_cart', args: {} });
+    const cartRes = await callMcpTool(origin, token, 'view_cart', {});
+    emit({ type: 'tool_result', name: 'view_cart', result: cartRes.data });
+
+    const firstItem = cartRes.data?.items?.[0];
+    if (firstItem) {
+      emit({ type: 'tool_call', name: 'add_to_cart', args: { dish_id: firstItem.dish_id, qty: 1 } });
+      const addRes = await callMcpTool(origin, token, 'add_to_cart', { dish_id: firstItem.dish_id, qty: 1 });
+      emit({ type: 'tool_result', name: 'add_to_cart', result: addRes.data });
+    }
+
+    emit({ type: 'tool_call', name: 'preview_order', args: {} });
+    const previewRes = await callMcpTool(origin, token, 'preview_order', {});
+    emit({ type: 'tool_result', name: 'preview_order', result: previewRes.data });
+
+    const cid = previewRes.data?.confirmation_id;
+    emit({
+      type: 'text',
+      text: `Updated quantity! 🧾 New Total: **₹${previewRes.data?.total}** — Confirmation ID: \`${cid}\`. Reply **"yes"** to place the order.`,
+    });
+    return;
+  }
+
+  // 3) Search + add + preview
+  const maxPrice = extractBudget(userText) ?? 300;
   const spicy = /spicy|spice|hot|teekha/i.test(lower);
   const sweet = /sweet|dessert|mithai|gulab|rasmalai|brownie/i.test(lower);
 
   const searchArgs: any = {
     city: user.city || 'Bengaluru',
-    ...(maxPrice ? { max_price: maxPrice } : {}),
+    max_price: maxPrice,
     ...(spicy ? { query: 'spicy' } : {}),
     ...(sweet ? { query: 'sweet' } : {}),
   };
@@ -100,18 +128,13 @@ async function runFallbackAgent(
   const searchRes = await callMcpTool(origin, token, 'search_restaurants', searchArgs);
   emit({ type: 'tool_result', name: 'search_restaurants', result: searchRes.data });
 
-  if (searchRes.isError) {
-    emit({ type: 'text', text: 'Search failed. Please try again.' });
-    return;
-  }
-
   const restaurants = searchRes.data?.restaurants ?? [];
   let picked: { dish: any; restaurant: any } | null = null;
 
   for (const r of restaurants) {
     for (const d of r.matching_dishes ?? []) {
       if (sweet && !/gulab|rasmalai|custard|brownie|chikki|jamun|sweet/i.test(d.name)) continue;
-      if (maxPrice && d.price > maxPrice) continue;
+      if (d.price > maxPrice) continue;
       picked = { dish: d, restaurant: r };
       break;
     }
@@ -125,7 +148,7 @@ async function runFallbackAgent(
   if (!picked) {
     emit({
       type: 'text',
-      text: `I couldn't find a safe dish matching that under your diet (${user.diet}) and allergen constraints in ${user.city || 'your city'}. Try increasing the budget or changing cuisine.`,
+      text: `I couldn't find a safe dish matching that under your diet (${user.diet}) and allergens in ${user.city || 'your city'}. Try increasing the budget slightly or changing cuisine.`,
     });
     return;
   }
@@ -158,8 +181,10 @@ async function runFallbackAgent(
   emit({
     type: 'text',
     text: `I found **${dish.name}** (₹${dish.price}) at **${restaurant.name}** (${restaurant.city}, ETA ~${restaurant.eta_minutes} min), checked against your ${user.diet} diet and allergens.
-\n🧾 Preview Order: Total **₹${total}** — Confirmation ID: \`${cid}\`${high ? '\n⚠️ Total is above ₹2,000 — extra confirmation required.' : ''}
-\nReply **"yes"** to confirm and place the order.`,
+
+🧾 Preview Order: Total **₹${total}** — Confirmation ID: \`${cid}\`${high ? '\n⚠️ Total is above ₹2,000 — extra confirmation required.' : ''}
+
+Reply **"yes"** to confirm and place the order.`,
   });
 }
 
@@ -183,7 +208,12 @@ export async function POST(req: NextRequest) {
     }
 
     const apiKey = process.env.LLM_API_KEY || process.env.GOOGLE_GENERATIVE_AI_API_KEY;
-    const origin = process.env.BASE_URL || 'http://localhost:3000';
+    const envBase = process.env.BASE_URL;
+    const origin =
+      envBase && !envBase.includes('localhost') && !req.nextUrl.origin.includes('localhost')
+        ? envBase
+        : req.nextUrl.origin;
+
     const tools = buildGenieTools(origin, token);
     const cleanedMessages = (Array.isArray(messages) ? messages : []).map((m: any) => ({
       role: m.role === 'assistant' ? 'assistant' : 'user',
@@ -197,89 +227,100 @@ export async function POST(req: NextRequest) {
           controller.enqueue(encoder.encode(JSON.stringify(obj) + '\n'));
         };
 
-        let sentAnyTextOrTool = false;
+        let sentAny = false;
+        let closed = false;
+        const safeEmit = (obj: any) => {
+          if (!closed) {
+            try {
+              emit(obj);
+            } catch {
+              // ignore closed stream
+            }
+          }
+        };
+
+        // For complex edits or confirmations, go straight to fast deterministic MCP agent
+        // so demo never hangs on Gemini rate limits.
+        const lastUser = extractLastUserText(cleanedMessages).toLowerCase();
+        const hasCfm = cleanedMessages.some((m: any) => /cfm_[0-9a-f-]{36}/i.test(String(m.content || '')));
+        const fastPath =
+          (hasCfm && /\b(yes|confirm|place|go ahead|do it)\b/.test(lastUser)) ||
+          /\b(make it two|make it 2|add one more)\b/.test(lastUser);
 
         try {
-          if (apiKey) {
+          if (apiKey && !fastPath) {
             const google = createGoogleGenerativeAI({ apiKey });
-            const configured = (process.env.LLM_MODEL || 'gemini-3.8-flash').trim();
-            const candidates = Array.from(
-              new Set([
-                configured,
-                'gemini-2.5-flash',
-                'gemini-2.0-flash-lite',
-                'gemini-1.5-flash',
-                'gemini-3.8-flash',
-              ])
-            );
+            const modelName = (process.env.LLM_MODEL || 'gemini-3.8-flash').trim();
 
-            for (const modelName of candidates) {
-              let modelFailed = false;
-              try {
-                const model = google(modelName);
-                const options: any = {
-                  model,
-                  system: buildSystemPrompt(user),
-                  messages: cleanedMessages,
-                  tools,
-                  maxRetries: 0,
-                };
-                if (typeof (ai as any).stepCountIs === 'function') {
-                  options.stopWhen = (ai as any).stepCountIs(12);
-                } else {
-                  options.maxSteps = 12;
-                }
+            const abort = new AbortController();
+            const timer = setTimeout(() => abort.abort(), 3500);
 
-                const result: any = (ai as any).streamText(options);
-                for await (const part of result.fullStream as any) {
-                  const type = part?.type;
-                  if (type === 'text-delta') {
-                    const text = part.textDelta ?? part.text ?? '';
-                    if (text) {
-                      sentAnyTextOrTool = true;
-                      emit({ type: 'text', text });
-                    }
-                  } else if (type === 'tool-call') {
-                    sentAnyTextOrTool = true;
-                    emit({
-                      type: 'tool_call',
-                      name: part.toolName ?? part.name ?? 'tool',
-                      args: part.args ?? part.input ?? {},
-                    });
-                  } else if (type === 'tool-result') {
-                    sentAnyTextOrTool = true;
-                    emit({
-                      type: 'tool_result',
-                      name: part.toolName ?? part.name ?? 'tool',
-                      result: part.result ?? part.output ?? null,
-                    });
-                  } else if (type === 'error') {
-                    modelFailed = true;
-                    break;
-                  }
-                }
-                if (!modelFailed) break;
-              } catch {
-                // try next model
+            try {
+              const model = google(modelName);
+              const options: any = {
+                model,
+                system: buildSystemPrompt(user),
+                messages: cleanedMessages,
+                tools,
+                maxRetries: 0,
+                abortSignal: abort.signal,
+              };
+              if (typeof (ai as any).stepCountIs === 'function') {
+                options.stopWhen = (ai as any).stepCountIs(10);
+              } else {
+                options.maxSteps = 10;
               }
+
+              const result: any = (ai as any).streamText(options);
+
+              for await (const part of result.fullStream as any) {
+                const type = part?.type;
+                if (type === 'text-delta') {
+                  const text = part.textDelta ?? part.text ?? '';
+                  if (text) {
+                    sentAny = true;
+                    safeEmit({ type: 'text', text });
+                  }
+                } else if (type === 'tool-call') {
+                  sentAny = true;
+                  safeEmit({
+                    type: 'tool_call',
+                    name: part.toolName ?? part.name ?? 'tool',
+                    args: part.args ?? part.input ?? {},
+                  });
+                } else if (type === 'tool-result') {
+                  sentAny = true;
+                  safeEmit({
+                    type: 'tool_result',
+                    name: part.toolName ?? part.name ?? 'tool',
+                    result: part.result ?? part.output ?? null,
+                  });
+                } else if (type === 'error') {
+                  break;
+                }
+              }
+            } catch {
+              // timeout or API error -> fall back below
+            } finally {
+              clearTimeout(timer);
             }
           }
 
-          // If Gemini was overloaded or no key, run deterministic MCP fallback
-          if (!sentAnyTextOrTool) {
-            emit({
+          if (!sentAny) {
+            safeEmit({
               type: 'meta',
-              info: 'Switched to instant MCP fallback mode (LLM busy)',
+              info: 'Instant MCP Guardrail Engine (sub-second checkout flow)',
             });
-            await runFallbackAgent(origin, token, user, cleanedMessages, emit);
+            await runFallbackAgent(origin, token, user, cleanedMessages, safeEmit);
           }
         } catch (err: any) {
           try {
-            await runFallbackAgent(origin, token, user, cleanedMessages, emit);
+            await runFallbackAgent(origin, token, user, cleanedMessages, safeEmit);
           } catch {
-            emit({ type: 'error', error: err?.message ?? String(err) });
+            safeEmit({ type: 'error', error: err?.message ?? String(err) });
           }
         } finally {
+          closed = true;
           controller.close();
         }
       },

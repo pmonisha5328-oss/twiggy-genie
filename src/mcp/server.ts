@@ -67,6 +67,8 @@ function cityMatches(restaurantCity: string, requestedCity: string) {
   return aliases.includes(rc);
 }
 
+const SWEET_KEYWORDS = ['gulab', 'rasmalai', 'custard', 'brownie', 'chikki', 'jamun', 'sweet', 'dessert', 'mithai', 'halwa', 'kheer'];
+
 export function buildMcpServer(userRow: any) {
   const user: UserProfile = {
     id: userRow.id,
@@ -98,38 +100,70 @@ export function buildMcpServer(userRow: any) {
       min_rating: z.number().optional(),
       max_eta: z.number().optional(),
       city: z.string().optional(),
+      min_spice_level: z.number().int().min(0).max(5).optional(),
     },
     async (args) => {
       const allR = await db.select().from(restaurants);
       const requestedCity = (args.city ?? user.city ?? '').trim();
 
-      const filteredR = allR.filter(r => {
+      // Restaurants filtered by city, cuisine, rating only (query handled with dishes)
+      const baseRestaurants = allR.filter(r => {
         if (!cityMatches(r.city, requestedCity)) return false;
         if (args.cuisine && !r.cuisine.toLowerCase().includes(args.cuisine.toLowerCase())) return false;
         if (args.min_rating && r.rating < args.min_rating) return false;
-        if (args.query) {
-          const q = args.query.toLowerCase();
-          const hay = `${r.name} ${r.cuisine} ${r.description}`.toLowerCase();
-          if (!hay.includes(q)) return false;
-        }
         return true;
       });
 
-      const ids = filteredR.map(r => r.id);
-      if (ids.length === 0) return ok({ count: 0, restaurants: [] });
+      if (baseRestaurants.length === 0) return ok({ count: 0, restaurants: [] });
 
+      const rawQuery = (args.query ?? '').trim().toLowerCase();
+      let effectiveMinSpice = args.min_spice_level;
+      let queryMode: 'none' | 'spicy' | 'sweet' | 'text' = 'none';
+      let textQuery = '';
+
+      if (rawQuery) {
+        if (/spicy|spice|hot|teekha/.test(rawQuery)) {
+          queryMode = 'spicy';
+          if (effectiveMinSpice == null) effectiveMinSpice = 3;
+        } else if (/sweet|dessert|mithai/.test(rawQuery)) {
+          queryMode = 'sweet';
+        } else {
+          queryMode = 'text';
+          textQuery = rawQuery;
+        }
+      }
+
+      const ids = baseRestaurants.map(r => r.id);
       const allD = await db.select().from(dishes).where(inArray(dishes.restaurantId, ids));
+
       const results = [];
 
-      for (const r of filteredR) {
+      for (const r of baseRestaurants) {
+        const restHay = `${r.name} ${r.cuisine} ${r.description}`.toLowerCase();
+        const restaurantMatchesText = queryMode === 'text' && restHay.includes(textQuery);
+
         const rDishes = allD
           .filter(d => d.restaurantId === r.id)
           .map(asDish)
           .filter(d => {
             if (args.veg === true && d.vegType !== 'veg') return false;
             if (args.max_price && d.price > args.max_price) return false;
+            if (effectiveMinSpice != null && d.spiceLevel < effectiveMinSpice) return false;
             if (dietViolation(d, user)) return false;
             if (allergenViolation(d, user)) return false;
+
+            const dishName = d.name.toLowerCase();
+            if (queryMode === 'sweet') {
+              return SWEET_KEYWORDS.some(k => dishName.includes(k));
+            }
+            if (queryMode === 'spicy') {
+              return true; // already filtered by effectiveMinSpice
+            }
+            if (queryMode === 'text') {
+              if (restaurantMatchesText) return true;
+              const dishHay = `${dishName} ${d.allergens}`.toLowerCase();
+              return dishHay.includes(textQuery);
+            }
             return true;
           });
 
@@ -216,7 +250,6 @@ export function buildMcpServer(userRow: any) {
       if (!dRaw) return err({ error: 'DISH_NOT_FOUND', dish_id: args.dish_id });
       const d = asDish(dRaw);
 
-      // Diet + allergen checks FIRST — always enforce even if restaurant closed
       const dv = dietViolation(d, user);
       if (dv) return err({ error: 'DIET_VIOLATION', detail: dv, dish_id: d.id });
 
@@ -295,7 +328,6 @@ export function buildMcpServer(userRow: any) {
         total += d.price * it.qty;
       }
 
-      // Check all restaurants for cart items are open
       const restaurantIds = Array.from(new Set(items.map(i => i.restaurantId)));
       const rRows = await db.select().from(restaurants).where(inArray(restaurants.id, restaurantIds));
       const rMap = new Map(rRows.map(r => [r.id, r]));
@@ -363,7 +395,6 @@ export function buildMcpServer(userRow: any) {
         total += d.price * it.qty;
       }
 
-      // Check all restaurants are still open
       const restaurantIds = Array.from(new Set(items.map(i => i.restaurantId)));
       const rRows = await db.select().from(restaurants).where(inArray(restaurants.id, restaurantIds));
       const rMap = new Map(rRows.map(r => [r.id, r]));

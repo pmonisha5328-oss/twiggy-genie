@@ -4,16 +4,31 @@ import {
 
 export const users = pgTable('users', {
   id: uuid('id').primaryKey().defaultRandom(),
+  name: text('name').notNull().default(''),
+  phone: text('phone').notNull().default(''),
   email: text('email').notNull().unique(),
   passwordHash: text('password_hash').notNull().default(''),
   token: text('token').notNull().unique(),
-  diet: text('diet').notNull(),
+  diet: text('diet').notNull().default('veg'),
   allergens: jsonb('allergens').notNull().default([]),
   city: text('city').notNull().default(''),
   address: text('address').notNull().default(''),
   budget: integer('budget').notNull().default(500),
   lat: real('lat'),
   lng: real('lng'),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+});
+
+export const signupOtps = pgTable('signup_otps', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  name: text('name').notNull().default(''),
+  phone: text('phone').notNull(),
+  email: text('email').notNull(),
+  city: text('city').notNull().default(''),
+  address: text('address').notNull().default(''),
+  otp: text('otp').notNull(),
+  verified: boolean('verified').notNull().default(false),
+  expiresAt: timestamp('expires_at').notNull(),
   createdAt: timestamp('created_at').notNull().defaultNow(),
 });
 
