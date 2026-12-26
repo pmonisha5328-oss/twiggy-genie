@@ -3,19 +3,22 @@ import { eq } from 'drizzle-orm';
 import { db } from '@/db/index';
 import { groupSessions, groupItems, restaurants, dishes } from '@/db/schema';
 
-export async function GET(
-  _req: NextRequest,
-  { params }: { params: Promise<{ code: string }> }
-) {
+export async function GET(req: NextRequest) {
   try {
-    const { code } = await params;
+    const code = (req.nextUrl.searchParams.get('code') || '').trim().toUpperCase();
+    if (!code) {
+      return NextResponse.json({ error: 'CODE_REQUIRED' }, { status: 400 });
+    }
+
     const sRows = await db
       .select()
       .from(groupSessions)
-      .where(eq(groupSessions.code, code.toUpperCase()))
+      .where(eq(groupSessions.code, code))
       .limit(1);
     const session = sRows[0];
-    if (!session) return NextResponse.json({ error: 'GROUP_NOT_FOUND' }, { status: 404 });
+    if (!session) {
+      return NextResponse.json({ error: 'GROUP_NOT_FOUND' }, { status: 404 });
+    }
 
     const rRows = await db
       .select()
@@ -42,7 +45,14 @@ export async function GET(
         restaurant_name: rRows[0]?.name || session.restaurantId,
         is_open: rRows[0]?.isOpen ?? false,
       },
-      items,
+      items: items.map(it => ({
+        id: it.id,
+        friendName: it.friendName,
+        dishId: it.dishId,
+        dishName: it.dishName,
+        price: it.price,
+        qty: it.qty,
+      })),
       menu: menu.map(d => ({
         id: d.id,
         name: d.name,
@@ -54,6 +64,9 @@ export async function GET(
       })),
     });
   } catch (e: any) {
-    return NextResponse.json({ error: 'SERVER_ERROR', detail: e?.message }, { status: 500 });
+    return NextResponse.json(
+      { error: 'SERVER_ERROR', detail: e?.message ?? String(e) },
+      { status: 500 }
+    );
   }
 }

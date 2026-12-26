@@ -1,29 +1,43 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { eq, and } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { db } from '@/db/index';
 import { users, groupSessions, groupItems, cartItems, dishes } from '@/db/schema';
-import { dietViolation, allergenViolation, type DishRow, type UserProfile } from '@/lib/guardrails';
+import {
+  dietViolation,
+  allergenViolation,
+  type DishRow,
+  type UserProfile,
+} from '@/lib/guardrails';
 
-export async function POST(
-  req: NextRequest,
-  { params }: { params: Promise<{ code: string }> }
-) {
+export async function POST(req: NextRequest) {
   try {
-    const { code } = await params;
-    const { token } = await req.json();
-    if (!token) return NextResponse.json({ error: 'TOKEN_REQUIRED' }, { status: 400 });
+    const { code, token } = await req.json();
+    if (!code || !token) {
+      return NextResponse.json(
+        { error: 'CODE_AND_TOKEN_REQUIRED' },
+        { status: 400 }
+      );
+    }
 
-    const uRows = await db.select().from(users).where(eq(users.token, token)).limit(1);
+    const cleanCode = String(code).trim().toUpperCase();
+
+    const uRows = await db
+      .select()
+      .from(users)
+      .where(eq(users.token, token))
+      .limit(1);
     const user = uRows[0];
     if (!user) return NextResponse.json({ error: 'UNAUTHORIZED' }, { status: 401 });
 
     const sRows = await db
       .select()
       .from(groupSessions)
-      .where(eq(groupSessions.code, code.toUpperCase()))
+      .where(eq(groupSessions.code, cleanCode))
       .limit(1);
     const session = sRows[0];
-    if (!session) return NextResponse.json({ error: 'GROUP_NOT_FOUND' }, { status: 404 });
+    if (!session) {
+      return NextResponse.json({ error: 'GROUP_NOT_FOUND' }, { status: 404 });
+    }
     if (session.hostUserId !== user.id) {
       return NextResponse.json({ error: 'ONLY_HOST_CAN_CHECKOUT' }, { status: 403 });
     }
@@ -48,7 +62,11 @@ export async function POST(
     let added = 0;
 
     for (const gi of items) {
-      const dRows = await db.select().from(dishes).where(eq(dishes.id, gi.dishId)).limit(1);
+      const dRows = await db
+        .select()
+        .from(dishes)
+        .where(eq(dishes.id, gi.dishId))
+        .limit(1);
       if (!dRows[0]) continue;
       const dr = dRows[0];
       const dish: DishRow = {
@@ -65,7 +83,11 @@ export async function POST(
       };
 
       if (dietViolation(dish, userProfile) || allergenViolation(dish, userProfile)) {
-        blocked.push({ dish_id: dish.id, name: dish.name, friend: gi.friendName });
+        blocked.push({
+          dish_id: dish.id,
+          name: dish.name,
+          friend: gi.friendName,
+        });
         continue;
       }
 
@@ -101,6 +123,9 @@ export async function POST(
           : `All ${added} group items merged into your cart.`,
     });
   } catch (e: any) {
-    return NextResponse.json({ error: 'SERVER_ERROR', detail: e?.message }, { status: 500 });
+    return NextResponse.json(
+      { error: 'SERVER_ERROR', detail: e?.message ?? String(e) },
+      { status: 500 }
+    );
   }
 }
