@@ -16,16 +16,10 @@ export async function POST(req: NextRequest) {
     const { name, email, phone, city, address, password, diet, allergens, budget } = body ?? {};
 
     if (!name?.trim() || !email?.trim() || !phone?.trim() || !city?.trim()) {
-      return NextResponse.json(
-        { error: 'NAME_EMAIL_PHONE_CITY_REQUIRED' },
-        { status: 400 }
-      );
+      return NextResponse.json({ error: 'NAME_EMAIL_PHONE_CITY_REQUIRED' }, { status: 400 });
     }
     if (!password || String(password).length < 4) {
-      return NextResponse.json(
-        { error: 'PASSWORD_MIN4_REQUIRED' },
-        { status: 400 }
-      );
+      return NextResponse.json({ error: 'PASSWORD_MIN4_REQUIRED' }, { status: 400 });
     }
     if (diet && !VALID_DIETS.includes(diet)) {
       return NextResponse.json({ error: 'INVALID_DIET', allowed: VALID_DIETS }, { status: 400 });
@@ -95,7 +89,7 @@ export async function POST(req: NextRequest) {
         budget: user.budget,
       },
     });
-    } catch (e: any) {
+  } catch (e: any) {
     const detail = e?.cause?.message || e?.cause || e?.message || String(e);
     console.error('[complete-signup] DB error:', detail, e);
     return NextResponse.json(
@@ -103,3 +97,4 @@ export async function POST(req: NextRequest) {
       { status: 500 }
     );
   }
+}
